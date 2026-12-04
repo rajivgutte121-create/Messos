@@ -1065,8 +1065,10 @@ async function cloudFetch(){
   }catch(e){ console.warn('Cloud read failed',e); setSyncStatus('● Cloud read error'); return null; }
 }
 
+let cloudAgain=false;
 async function cloudPut(){
-  if(!currentUser||cloudSyncing)return;
+  if(!currentUser)return;
+  if(cloudSyncing){cloudAgain=true;return} // a save while another upload runs is sent right after it, never dropped
   cloudSyncing=true;
   try{
     try{const rem=await cloudFetch();
@@ -1081,7 +1083,7 @@ async function cloudPut(){
     setSyncStatus('● Cloud Synced');
     try{syncPortal()}catch(e){}
   }catch(e){ console.warn('Cloud write failed',e); setSyncStatus('● Cloud error'); }
-  finally{cloudSyncing=false;}
+  finally{cloudSyncing=false;if(cloudAgain){cloudAgain=false;setTimeout(cloudPut,300)}}
 }
 
 async function cloudLoadFirst(){
