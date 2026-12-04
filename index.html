@@ -3470,6 +3470,14 @@ async function patchFetch(){
     const al=autoAllocate(s2.id,amt);
     db.payments.push({id:crypto.randomUUID(),receipt:'RCP-'+Date.now().toString().slice(-6)+String(done).padStart(2,'0'),studentId:s2.id,date:o.date,amount:amt,mode:o.mode||'UPI',ref,note:o.note||'',allocations:al.allocations,advanceAfter:al.advance,voided:false});
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'CREATE',entity:'Payment (Paytm statement)',details:s2.name+' '+o.date+' ₹'+amt+(ref?' '+ref:'')});done++;
+   } else if(o.type==='voidPayment'){
+    // remove one wrong/duplicate payment entry (matched by student + date + amount); its money stops counting, other payments re-allocate
+    const s2=db.students.find(x=>x.id===o.studentId)||s,pay=db.payments.find(x=>!x.voided&&x.studentId===s2.id&&x.date===o.date&&Number(x.amount)===Number(o.amount));
+    if(!pay){await claim('failed','payment not found');continue}
+    if(isMonthLocked(pay.date)){await claim('failed','month locked');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    pay.voided=true;pay.note=((pay.note||'')+' [void: '+(o.note||'duplicate')+']').trim();try{reallocAdvance(s2.id)}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'VOID',entity:'Payment (duplicate fix)',details:s2.name+' '+pay.date+' ₹'+pay.amount});done++;
    } else await claim('failed','unknown op');
   }
   if(done){db.audit=db.audit.slice(0,300);save();renderAll(true);toast(done+' fixes applied ✅')}
