@@ -1013,7 +1013,7 @@ async function startApp(user){
   try{autoSnapshotDaily()}catch(e){console.error(e)}
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
-  try{waFetch();if(!window._waT)window._waT=setInterval(waFetch,30000)}catch(e){console.error(e)}
+  try{waFetch();patchFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch()},30000)}catch(e){console.error(e)}
   checkBackupReminder();
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
@@ -3402,6 +3402,35 @@ function waRemove(s,ranges){
 }
 function waLocked(ranges){return ranges.some(r=>{for(let d=r.from;d<=r.to;d=dAdd(d,1))if(isMonthLocked(d.slice(0,7)))return true;return false})}
 async function waClaim(id,from,to,extra){try{const {data,error}=await sb.from('wa_absent').update({status:to,...(extra||{})}).eq('id',id).eq('status',from).select('id');if(error)throw error;return !!(data&&data.length)}catch(e){return false}}
+/* Remote fixes (app_patches): small corrections prepared by the assistant (mobile numbers, wrong absent meals, duplicate student). Applied once, with undo + audit. */
+let _ptBusy=false;
+async function patchFetch(){
+ if(!currentUser||_ptBusy)return;_ptBusy=true;
+ try{
+  const {data,error}=await sb.from('app_patches').select('*').eq('status','pending').order('created_at',{ascending:true}).limit(50);if(error||!data||!data.length)return;
+  let done=0,undo=false;
+  for(const p of data){
+   const claim=async(to,note)=>{try{const r=await sb.from('app_patches').update({status:to,note:note||''}).eq('id',p.id).eq('status','pending').select('id');return !!(r.data&&r.data.length)}catch(e){return false}};
+   const o=p.op||{},s=db.students.find(x=>x.id===o.studentId);
+   if(!s){await claim('failed','student not found');continue}
+   if(o.type==='setMobile'){
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const old=s.mobile||'';s.mobile=String(o.mobile||'');db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s.name+': '+old+' → '+s.mobile});done++;
+   } else if(o.type==='skipRemove'){
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const rec=db.skips.find(x=>!x.voided&&x.studentId===s.id&&x.date===o.date);
+    if(rec){rec.meals=(rec.meals||[]).filter(k=>!(o.meals||[]).includes(k));if(!rec.meals.length)rec.voided=true}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Absent fix',details:s.name+' '+o.date+' removed '+(o.meals||[]).join(',')});done++;
+   } else if(o.type==='deleteStudent'){
+    if(db.payments.some(x=>x.studentId===s.id&&!x.voided)){await claim('failed','has payments');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    db.students=db.students.filter(x=>x.id!==s.id);db.bills=db.bills.filter(b=>b.studentId!==s.id);db.skips=db.skips.filter(x=>x.studentId!==s.id);
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'DELETE',entity:'Duplicate student removed',details:s.name});done++;
+   } else await claim('failed','unknown op');
+  }
+  if(done){db.audit=db.audit.slice(0,300);save();renderAll(true);toast(done+' fixes applied ✅')}
+ }catch(e){console.error(e)}finally{_ptBusy=false}
+}
 async function waFetch(){
  if(!currentUser||_waBusy)return;_waBusy=true;
  try{
