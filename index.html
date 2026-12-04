@@ -3514,6 +3514,13 @@ async function patchFetch(){
      const rec=db.skips.find(x=>!x.voided&&x.studentId===st.id&&x.date===k.date);if(rec)rec.meals=[...new Set([...(rec.meals||[]),...ms])];else db.skips.push({id:crypto.randomUUID(),studentId:st.id,date:k.date,meals:ms,note:k.note||'WhatsApp',voided:false})});
     try{ensureCycleBills()}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'CREATE',entity:'Student (register)',details:st.name+' join '+st.join+' ₹'+st.rate+' ('+ml.join(', ')+')'});done++;
+   } else if(o.type==='setJoin'){
+    // joining date corrected from the register (bills are rebuilt from the new date like Students → Edit)
+    const s2=db.students.find(x=>x.id===o.studentId)||s,j=String(o.join||'');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(j)){await claim('failed','bad date');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const old=s2.join;s2.join=j;try{ensureCycleBills()}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student join date',details:s2.name+': '+old+' → '+j});done++;
    } else if(o.type==='setMeals'){
     const s2=db.students.find(x=>x.id===o.studentId)||s,ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));
     if(!ml.length){await claim('failed','no meals');continue}
@@ -3804,7 +3811,7 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-04.6';
+const APP_BUILD='2026-12-04.7';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
