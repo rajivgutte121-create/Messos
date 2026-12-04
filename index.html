@@ -660,7 +660,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 <div class="actions"><button class="btn" onclick="previewBulkStudents()">👀 Check First</button><button class="btn primary" onclick="saveBulkStudents()">✅ Add All</button></div>
 <div id="bulkStudentPreview" class="mini" style="margin-top:10px"></div>
 </details>
-<div class="actions" style="margin-bottom:6px"><button class="btn" onclick="openBulkRate()">💹 Change Rate for All</button></div>
+<div class="actions" style="margin-bottom:6px"><button class="btn" onclick="openBulkRate()">💹 Change Rate for All</button><button class="btn" onclick="downloadContacts()">📇 Save All Contacts in Phone</button></div>
 <input class="search" id="studentSearch" placeholder="Search student / mobile / batch..." oninput="renderStudents()">
 <div class="tablewrap"><table class="table"><thead><tr><th>Student</th><th>Batch</th><th>Join Date</th><th>Plan</th><th>Bill</th><th>Paid</th><th>Due</th><th>Advance</th><th>Action</th></tr></thead><tbody id="studentRows"></tbody></table></div>
 </section>
@@ -2659,11 +2659,12 @@ function renderHomeSearch(){
  const box=$('hsRes'),q=($('hsq').value||'').toLowerCase().trim();if(!box)return;
  if(!q){box.innerHTML='';return}
  const month=todayStr().slice(0,7);
- const res=db.students.filter(s=>(s.name+' '+(s.batch||'')+' '+(s.mobile||'')).toLowerCase().includes(q)).slice(0,8);
+ const qd=q.replace(/\D/g,''),isNum=qd.length>=4&&qd.length>=q.replace(/\s/g,'').length-3;
+ const res=db.students.filter(s=>isNum?(String(s.mobile||'').replace(/\D/g,'').slice(-10).includes(qd.length>10?qd.slice(-10):qd)||String(s.batch||'').trim()===q):(s.name+' '+(s.batch||'')+' '+(s.mobile||'')).toLowerCase().includes(q)).slice(0,8);
  box.innerHTML=res.map(s=>{
   const I=psInfo(s,month),ci=cycleInfo(s),c=ci&&(ci.cur||ci.last);
   const chip={done:'<span class="tag ok">✅ Done</span>',part:'<span class="tag gold">🟡 Aadha</span>',due:'<span class="tag bad">❌ Due</span>'}[I.st];
-  return `<div style="padding:10px 0;border-bottom:1px solid #eee"><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${s.id}')">${esc(s.name)}</b> ${s.active===false?'<span class="tag bad">Inactive</span>':chip}<div class="mini">${esc(s.batch||'')} • ${esc(s.mobile||'no mobile')} • ${s.plan}${s.days?' • '+s.days+' days':''} • ₹${s.rate}</div><div class="mini" style="margin:3px 0;padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.10)">${billChipsHtml(s.id)}</div><div class="mini">${c?`Month: ${fmtD(c.start)} → ${fmtD(c.end)} • `:''}Total due: <b class="${I.due>0.5?'bad':'ok'}">${money(I.due)}</b>${I.adv>0.5?' • Advance '+money(I.adv):''}</div><div class="actions" style="margin-top:6px"><button class="btn primary" onclick="payNow('${s.id}')">💰 Receive Payment</button><button class="btn" onclick="showStatement('${s.id}')">📄 Statement</button><button class="btn" onclick="$('abSearch').value='${esc(s.name).replace(/'/g,'')}';openAbsentBoard();renderAbsentBoard()">⚡ Absent</button><button class="btn" onclick="openCharge('${s.id}')">➕ Extra</button><button class="btn" onclick="openMealCalc('${s.id}')">🧮 Meal Statement</button><button class="btn" onclick="openTillDate('${s.id}')">📅 Till-date Statement</button><button class="btn" onclick="openLeave('${s.id}')">🚪 Left</button><button class="btn" onclick="go('students');editStudent('${s.id}')">✏️ Edit</button></div></div>`}).join('')||'<p class="mini">No student found.</p>';
+  return `<div style="padding:10px 0;border-bottom:1px solid #eee"><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${s.id}')">${esc(s.name)}</b> ${s.active===false?'<span class="tag bad">Inactive</span>':chip}<div class="mini">${esc(s.batch||'')} • ${esc(s.mobile||'no mobile')} • ${s.plan}${s.days?' • '+s.days+' days':''} • ₹${s.rate}</div><div class="mini" style="margin:3px 0;padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.10)">${billChipsHtml(s.id)}</div><div class="mini">${c?`Month: ${fmtD(c.start)} → ${fmtD(c.end)} • `:''}Total due: <b class="${I.due>0.5?'bad':'ok'}">${money(I.due)}</b>${I.adv>0.5?' • Advance '+money(I.adv):''}</div><div class="actions" style="margin-top:6px"><button class="btn primary" onclick="payNow('${s.id}')">💰 Receive Payment</button><button class="btn" onclick="showStatement('${s.id}')">📄 Statement</button><button class="btn" onclick="$('abSearch').value='${esc(s.name).replace(/'/g,'')}';openAbsentBoard();renderAbsentBoard()">⚡ Absent</button><button class="btn" onclick="openCharge('${s.id}')">➕ Extra</button><button class="btn" onclick="openMealCalc('${s.id}')">🧮 Meal Statement</button><button class="btn" onclick="openTillDate('${s.id}')">📅 Till-date Statement</button><button class="btn" onclick="openLeave('${s.id}')">🚪 Left</button><button class="btn" onclick="go('students');editStudent('${s.id}')">✏️ Edit</button>${s.mobile?`<button class="btn" onclick="downloadContacts('${s.id}')">📇 Save Contact</button>`:''}</div></div>`}).join('')||'<p class="mini">No student found.</p>';
 }
 
 /* ===== Batch (saal) wise ginti ===== */
@@ -3426,6 +3427,16 @@ async function feeRemSync(){
 }
 /* Remote fixes (app_patches): small corrections prepared by the assistant (mobile numbers, wrong absent meals, duplicate student). Applied once, with undo + audit. */
 let _ptBusy=false;
+// Phone contacts (.vcf): every girl saved as "Name (Mess 2025)" so WhatsApp shows her name instead of a number
+function contactName(s){const n=String(s.name||'').trim().replace(/\s+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());return n+' (Mess'+(String(s.batch||'').trim()&&/^\d{4}$/.test(String(s.batch).trim())?' '+String(s.batch).trim():'')+')'}
+function vcfText(list){const e=x=>String(x).replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m);return list.map(s=>{const m=String(s.mobile||'').replace(/\D/g,'').slice(-10),n=contactName(s);return ['BEGIN:VCARD','VERSION:3.0','N:'+e(n)+';;;;','FN:'+e(n),'TEL;TYPE=CELL:+91'+m,'ORG:Shri Ji Mess','END:VCARD'].join('\r\n')}).join('\r\n')+'\r\n'}
+function downloadContacts(id){
+ const list=db.students.filter(s=>(id?s.id===id:s.active!==false)&&String(s.mobile||'').replace(/\D/g,'').length>=10);
+ if(!list.length){toast('No mobile number saved');return}
+ const blob=new Blob([vcfText(list)],{type:'text/vcard'}),a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);a.download=id?contactName(list[0]).replace(/[^\w\s-]/g,'').trim()+'.vcf':'Shri Ji Mess contacts.vcf';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+ toast(list.length+' contact file ready: open it and choose Contacts to save');
+}
 async function patchFetch(){
  if(!currentUser||_ptBusy)return;_ptBusy=true;
  try{
@@ -3437,7 +3448,7 @@ async function patchFetch(){
    if(!s){await claim('failed','student not found');continue}
    if(o.type==='setMobile'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
-    const s2=db.students.find(x=>x.id===o.studentId)||s;const old=s2.mobile||'';s2.mobile=String(o.mobile||'');db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s2.name+': '+old+' → '+s2.mobile});done++;
+    const s2=db.students.find(x=>x.id===o.studentId)||s;const old=s2.mobile||'';s2.mobile=String(o.mobile||'');if(o.batch!==undefined)s2.batch=String(o.batch);db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s2.name+': '+old+' → '+s2.mobile});done++;
    } else if(o.type==='skipRemove'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const rec=db.skips.find(x=>!x.voided&&x.studentId===o.studentId&&x.date===o.date);
