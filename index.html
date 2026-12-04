@@ -3407,7 +3407,7 @@ let _fdT=null;
 function feeDueRows(){
  const t=todayStr();
  return activeStudents().map(s=>{let oldest=null;billsFor(s.id).forEach(b=>{const end=b.cycleEnd||b.dueDate;if(!end||end>=t)return;if(Number(b.finalAmount||b.amount||0)-allocationsForBill(b.id)>0.5){if(!oldest||end<oldest)oldest=end}});
-  return {owner:currentUser.id,student_id:s.id,name:s.name||'',mobile:s.mobile||'',amount:Math.round(overdueDue(s.id)),oldest,updated_at:new Date().toISOString()}});
+  const due=Math.round(overdueDue(s.id));return {owner:currentUser.id,student_id:s.id,name:s.name||'',mobile:s.mobile||'',amount:due>=200?due:0,oldest:due>=200?oldest:null,updated_at:new Date().toISOString()}}); // under ₹200 = leftover paise, no automatic reminder
 }
 function feeDueSync(){
  if(!currentUser||typeof sb==='undefined'||!sb)return;clearTimeout(_fdT);
@@ -3437,16 +3437,16 @@ async function patchFetch(){
    if(!s){await claim('failed','student not found');continue}
    if(o.type==='setMobile'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
-    const old=s.mobile||'';s.mobile=String(o.mobile||'');db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s.name+': '+old+' → '+s.mobile});done++;
+    const s2=db.students.find(x=>x.id===o.studentId)||s;const old=s2.mobile||'';s2.mobile=String(o.mobile||'');db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s2.name+': '+old+' → '+s2.mobile});done++;
    } else if(o.type==='skipRemove'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
-    const rec=db.skips.find(x=>!x.voided&&x.studentId===s.id&&x.date===o.date);
+    const rec=db.skips.find(x=>!x.voided&&x.studentId===o.studentId&&x.date===o.date);
     if(rec){rec.meals=(rec.meals||[]).filter(k=>!(o.meals||[]).includes(k));if(!rec.meals.length)rec.voided=true}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Absent fix',details:s.name+' '+o.date+' removed '+(o.meals||[]).join(',')});done++;
    } else if(o.type==='deleteStudent'){
     if(db.payments.some(x=>x.studentId===s.id&&!x.voided)){await claim('failed','has payments');continue}
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
-    db.students=db.students.filter(x=>x.id!==s.id);db.bills=db.bills.filter(b=>b.studentId!==s.id);db.skips=db.skips.filter(x=>x.studentId!==s.id);
+    db.students=db.students.filter(x=>x.id!==o.studentId);db.bills=db.bills.filter(b=>b.studentId!==o.studentId);db.skips=db.skips.filter(x=>x.studentId!==o.studentId);
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'DELETE',entity:'Duplicate student removed',details:s.name});done++;
    } else await claim('failed','unknown op');
   }
@@ -3466,11 +3466,11 @@ async function waFetch(){
     if(waLocked(rg)){if(await waClaim(r.id,'auto','review',{reason:'month is locked'}))waReview.push({...r,status:'review',reason:'month is locked'});continue}
     if(!(await waClaim(r.id,'auto','applied')))continue;
     if(!changed){pushUndo('WhatsApp absent');changed=true}
-    waApply(s,rg,r.id);applied++;names.push(s.name.split(' ')[0]);audit('CREATE','Absent (WhatsApp)',s.name+' '+rg.map(x=>x.from+'→'+x.to).join(', '));
+    waApply(db.students.find(x=>x.id===r.student_id)||s,rg,r.id);applied++;names.push(s.name.split(' ')[0]);audit('CREATE','Absent (WhatsApp)',s.name+' '+rg.map(x=>x.from+'→'+x.to).join(', '));
    } else if(r.status==='undo'){
     if(!(await waClaim(r.id,'undo','undone')))continue;
     if(!changed){pushUndo('WhatsApp cancel');changed=true}
-    waRemove(s,rg);audit('DELETE','Absent (WhatsApp cancel)',s.name);toast(s.name+' cancelled her absent ↩️');
+    waRemove(db.students.find(x=>x.id===r.student_id)||s,rg);audit('DELETE','Absent (WhatsApp cancel)',s.name);toast(s.name+' cancelled her absent ↩️');
    }
   }
   if(changed){save();renderAll(true)}else renderWaReqs();
