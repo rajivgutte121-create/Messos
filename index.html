@@ -1013,7 +1013,7 @@ async function startApp(user){
   try{autoSnapshotDaily()}catch(e){console.error(e)}
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
-  try{waFetch();patchFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch()},30000)}catch(e){console.error(e)}
+  try{waFetch();patchFetch();feeDueSync();feeRemSync();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
   checkBackupReminder();
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
@@ -1128,7 +1128,7 @@ $('payDate').value=todayStr();$('cDate').value=todayStr();$('sJoin').value=today
 $('billMonth').value=todayStr().slice(0,7);$('stmtMonth').value=todayStr().slice(0,7);if($('shDate'))$('shDate').value=todayStr();
 $('billDueDate').value=todayStr();if($('assetMoveDate'))$('assetMoveDate').value=todayStr();if($('profitMonth'))$('profitMonth').value=todayStr().slice(0,7);if($('pDate'))$('pDate').value=todayStr();if($('eDate'))$('eDate').value=todayStr();if($('skDate'))$('skDate').value=todayStr();renderSkipMealChecks();if($('kbDate'))$('kbDate').value=todayStr();renderBillRows();if($('cafeSaleDate'))$('cafeSaleDate').value=todayStr();if($('cafeReportMonth'))$('cafeReportMonth').value=todayStr().slice(0,7);renderCafeItemRows();renderCafeSaleRows();if($('stfJoin'))$('stfJoin').value=todayStr();if($('spDate'))$('spDate').value=todayStr();if($('staffMonth'))$('staffMonth').value=todayStr().slice(0,7);if($('supPayDate'))$('supPayDate').value=todayStr();if($('erpReportMonth'))$('erpReportMonth').value=todayStr().slice(0,7);if($('lockMonthInput'))$('lockMonthInput').value=todayStr().slice(0,7);
 
-function save(){localStorage.setItem(KEY,JSON.stringify(db)); cloudPut();}
+function save(){localStorage.setItem(KEY,JSON.stringify(db)); cloudPut(); try{feeDueSync()}catch(e){}}
 function audit(action,entity,details){db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action,entity,details});db.audit=db.audit.slice(0,300);save();}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function go(id){document.querySelectorAll('.section').forEach(x=>x.classList.remove('active'));$(id).classList.add('active');document.querySelectorAll('.bottomNav button').forEach(x=>x.classList.toggle('active',x.dataset.n===(MORE_GRP.includes(id)?'more':id)));renderAll();window.scrollTo({top:0,behavior:'smooth'})}
@@ -2972,8 +2972,8 @@ let bsQ=[],bsI=0;
 /* ---- Payment reminders (one tap each, WhatsApp) ---- */
 let rmQ=[],rmI=0,rmSkipped=0;
 function remindText(s){
- const amt=Math.round(overdueDue(s.id));
- return `Hello Ma’am,\n\nAapka monthly mess subscription complete ho gaya hai. Kindly kal tak ₹${amt.toLocaleString('en-IN')} ki payment jama karwa dein.\n\nThank you for your cooperation.\nShri Ji Mess & Mini Cafe`;
+ const amt=Math.round(overdueDue(s.id)),nm=String(s.name||'').trim().split(' ')[0];
+ return `Hello ${nm} Ma’am,\n\nAapka Shri Ji Mess ka monthly subscription complete ho gaya hai. Kindly kal tak ₹${amt.toLocaleString('en-IN')} ki payment jama karwa dein.\n\nAgar payment ho chuka hai to is message ko ignore karein.\n\nThank you for your cooperation.\nShri Ji Mess & Mini Cafe`;
 }
 function startReminders(all){
  const t=todayStr(),list=activeStudents().filter(s=>overdueDue(s.id)>0.5).sort((a,b)=>overdueDue(b.id)-overdueDue(a.id));
@@ -3402,6 +3402,28 @@ function waRemove(s,ranges){
 }
 function waLocked(ranges){return ranges.some(r=>{for(let d=r.from;d<=r.to;d=dAdd(d,1))if(isMonthLocked(d.slice(0,7)))return true;return false})}
 async function waClaim(id,from,to,extra){try{const {data,error}=await sb.from('wa_absent').update({status:to,...(extra||{})}).eq('id',id).eq('status',from).select('id');if(error)throw error;return !!(data&&data.length)}catch(e){return false}}
+/* Fee-due list for automatic WhatsApp reminders (server sends daily; see fee_reminders). Debounced after every save. */
+let _fdT=null;
+function feeDueRows(){
+ const t=todayStr();
+ return activeStudents().map(s=>{let oldest=null;billsFor(s.id).forEach(b=>{const end=b.cycleEnd||b.dueDate;if(!end||end>=t)return;if(Number(b.finalAmount||b.amount||0)-allocationsForBill(b.id)>0.5){if(!oldest||end<oldest)oldest=end}});
+  return {owner:currentUser.id,student_id:s.id,name:s.name||'',mobile:s.mobile||'',amount:Math.round(overdueDue(s.id)),oldest,updated_at:new Date().toISOString()}});
+}
+function feeDueSync(){
+ if(!currentUser||typeof sb==='undefined'||!sb)return;clearTimeout(_fdT);
+ _fdT=setTimeout(async()=>{try{
+  const rows=feeDueRows();if(rows.length){const r=await sb.from('fee_due').upsert(rows,{onConflict:'owner,student_id'});if(r&&r.error)throw r.error}
+  const ids=new Set(rows.map(r=>r.student_id)),cur=await sb.from('fee_due').select('student_id');
+  const stale=((cur&&cur.data)||[]).map(r=>r.student_id).filter(id=>!ids.has(id));if(stale.length)await sb.from('fee_due').delete().in('student_id',stale);
+ }catch(e){console.error('feeDueSync',e)}},4000);
+}
+/* Automatic reminders sent by the server -> mark lastRemind so the manual list skips them */
+async function feeRemSync(){
+ try{const since=dAdd(todayStr(),-7);const {data,error}=await sb.from('fee_reminders').select('student_id,created_at').eq('status',200).gte('created_at',since);if(error||!data)return;
+  let ch=false;data.forEach(r=>{const s=db.students.find(x=>x.id===r.student_id);if(!s)return;const d=new Date(new Date(r.created_at).getTime()+5.5*3600e3).toISOString().slice(0,10);if(!s.lastRemind||s.lastRemind<d){s.lastRemind=d;s.remindCount=(s.remindCount||0)+1;ch=true}});
+  if(ch)localStorage.setItem(KEY,JSON.stringify(db)),cloudPut();
+ }catch(e){}
+}
 /* Remote fixes (app_patches): small corrections prepared by the assistant (mobile numbers, wrong absent meals, duplicate student). Applied once, with undo + audit. */
 let _ptBusy=false;
 async function patchFetch(){
