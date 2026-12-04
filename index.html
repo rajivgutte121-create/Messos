@@ -3480,6 +3480,22 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     pay.voided=true;pay.note=((pay.note||'')+' [void: '+(o.note||'duplicate')+']').trim();try{reallocAdvance(s2.id)}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'VOID',entity:'Payment (duplicate fix)',details:s2.name+' '+pay.date+' ₹'+pay.amount});done++;
+   } else if(o.type==='studentLeft'){
+    // same as Students → "Student left" → Finalize: last bill closed at the last day, later bills voided, student deactivated
+    const s2=db.students.find(x=>x.id===o.studentId)||s,last=String(o.last||'');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(last)){await claim('failed','bad date');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const L=leaveCalc(s2,last);
+    if(L&&L.bl&&!isMonthLocked(L.bl.month)){L.bl.amount=L.val;L.bl.cycleEnd=last<L.c.end?last:L.bl.cycleEnd;L.bl.manual=true;L.bl.closedEarly=true;billRecalc(L.bl)}
+    db.bills.forEach(x=>{if(x.studentId===s2.id&&!x.voided&&x.cycleStart&&x.cycleStart>last){x.voided=true;x.stale=true}});
+    s2.active=false;s2.leftDate=last;try{reallocAdvance(s2.id)}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student left',details:s2.name+' '+last});done++;
+   } else if(o.type==='setMeals'){
+    const s2=db.students.find(x=>x.id===o.studentId)||s,ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));
+    if(!ml.length){await claim('failed','no meals');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const old=(s2.meals||[]).join(',');s2.meals=FULL_MEALS.filter(m=>ml.includes(m));
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student meals',details:s2.name+': '+old+' → '+s2.meals.join(',')});done++;
    } else await claim('failed','unknown op');
   }
   if(done){db.audit=db.audit.slice(0,300);save();renderAll(true);toast(done+' fixes applied ✅')}
