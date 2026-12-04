@@ -3447,7 +3447,7 @@ async function patchFetch(){
   for(const p of data){
    const claim=async(to,note)=>{try{const r=await sb.from('app_patches').update({status:to,note:note||''}).eq('id',p.id).eq('status',p.status||'pending').select('id');return !!(r.data&&r.data.length)}catch(e){return false}};
    const o=p.op||{},s=db.students.find(x=>x.id===o.studentId);
-   if(!s){await claim('failed','student not found');continue}
+   if(!s&&o.type!=='addStudent'){await claim('failed','student not found');continue}
    if(o.type==='setMobile'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const s2=db.students.find(x=>x.id===o.studentId)||s;const old=s2.mobile||'';s2.mobile=String(o.mobile||'');if(o.batch!==undefined)s2.batch=String(o.batch);db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s2.name+': '+old+' → '+s2.mobile});done++;
@@ -3500,6 +3500,20 @@ async function patchFetch(){
     const ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));if(ml.length)s2.meals=FULL_MEALS.filter(m=>ml.includes(m));
     try{ensureCycleBills()}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student plan',details:s2.name+': ₹'+old+' → ₹'+rate+' from '+from+(ml.length?' ('+s2.meals.join(', ')+')':'')});done++;
+   } else if(o.type==='addStudent'){
+    // new student from the register (same fields as Students → Add), with her known absents
+    const n=o.student||{},l10=x=>String(x||'').replace(/\D/g,'').slice(-10);
+    if(!n.id||!n.name||!/^\d{4}-\d{2}-\d{2}$/.test(String(n.join||''))){await claim('failed','bad student');continue}
+    if(db.students.some(x=>x.id===n.id)){await claim('applied','already added');continue}
+    if(l10(n.mobile).length===10&&db.students.some(x=>x.active!==false&&l10(x.mobile)===l10(n.mobile))){await claim('failed','mobile already in app');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const ml=FULL_MEALS.filter(m=>(n.meals&&n.meals.length?n.meals:FULL_MEALS).includes(m));
+    const st={id:n.id,tillToday:false,name:String(n.name),mobile:String(n.mobile||''),batch:String(n.batch||''),join:n.join,plan:n.plan||'monthly',rate:Number(n.rate||3800),days:0,active:true,meals:ml,mealRate:{Breakfast:0,Lunch:0,Snacks:0,Dinner:0}};
+    db.students.push(st);
+    (o.skips||[]).forEach(k=>{const ms=(k.meals||[]).filter(m=>ml.includes(m));if(!ms.length||!/^\d{4}-\d{2}-\d{2}$/.test(String(k.date||'')))return;
+     const rec=db.skips.find(x=>!x.voided&&x.studentId===st.id&&x.date===k.date);if(rec)rec.meals=[...new Set([...(rec.meals||[]),...ms])];else db.skips.push({id:crypto.randomUUID(),studentId:st.id,date:k.date,meals:ms,note:k.note||'WhatsApp',voided:false})});
+    try{ensureCycleBills()}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'CREATE',entity:'Student (register)',details:st.name+' join '+st.join+' ₹'+st.rate+' ('+ml.join(', ')+')'});done++;
    } else if(o.type==='setMeals'){
     const s2=db.students.find(x=>x.id===o.studentId)||s,ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));
     if(!ml.length){await claim('failed','no meals');continue}
@@ -3790,7 +3804,7 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-04.5';
+const APP_BUILD='2026-12-04.6';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
