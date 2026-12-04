@@ -3442,10 +3442,10 @@ function downloadContacts(id){
 async function patchFetch(){
  if(!currentUser||_ptBusy)return;_ptBusy=true;
  try{
-  const {data,error}=await sb.from('app_patches').select('*').eq('status','pending').order('created_at',{ascending:true}).limit(50);if(error||!data||!data.length)return;
+  const {data,error}=await sb.from('app_patches').select('*').in('status',['pending','queued']).order('created_at',{ascending:true}).limit(50);if(error||!data||!data.length)return;
   let done=0,undo=false;
   for(const p of data){
-   const claim=async(to,note)=>{try{const r=await sb.from('app_patches').update({status:to,note:note||''}).eq('id',p.id).eq('status','pending').select('id');return !!(r.data&&r.data.length)}catch(e){return false}};
+   const claim=async(to,note)=>{try{const r=await sb.from('app_patches').update({status:to,note:note||''}).eq('id',p.id).eq('status',p.status||'pending').select('id');return !!(r.data&&r.data.length)}catch(e){return false}};
    const o=p.op||{},s=db.students.find(x=>x.id===o.studentId);
    if(!s){await claim('failed','student not found');continue}
    if(o.type==='setMobile'){
@@ -3506,7 +3506,7 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const old=(s2.meals||[]).join(',');s2.meals=FULL_MEALS.filter(m=>ml.includes(m));
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student meals',details:s2.name+': '+old+' → '+s2.meals.join(',')});done++;
-   } else await claim('failed','unknown op');
+   } // unknown op: left waiting for a newer app version (never marked failed)
   }
   if(done){db.audit=db.audit.slice(0,300);save();renderAll(true);toast(done+' fixes applied ✅')}
  }catch(e){console.error(e)}finally{_ptBusy=false}
@@ -3790,6 +3790,15 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
+const APP_BUILD='2026-12-04.4';
+let _updChecking=false;
+async function checkAppUpdate(){
+ if(_updChecking||location.protocol==='file:')return;_updChecking=true;
+ try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_BUILD='([^']+)'/);
+  if(m&&m[1]!==APP_BUILD){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}location.reload()}}catch(e){}finally{_updChecking=false}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkAppUpdate()});
+setInterval(()=>{if(document.visibilityState==='visible'&&!document.querySelector('#modal.show'))checkAppUpdate()},15*60000);
 if('serviceWorker' in navigator){
   window.addEventListener('load', ()=>{
     navigator.serviceWorker.register('./sw.js').catch(()=>{ /* sw.js missing/not hosted - app still works fine online */ });
