@@ -3459,6 +3459,17 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     db.students=db.students.filter(x=>x.id!==o.studentId);db.bills=db.bills.filter(b=>b.studentId!==o.studentId);db.skips=db.skips.filter(x=>x.studentId!==o.studentId);
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'DELETE',entity:'Duplicate student removed',details:s.name});done++;
+   } else if(o.type==='addPayment'){
+    // payment seen in the Paytm statement: recorded once (same ref never twice), allocated to the oldest open bills like a normal payment
+    const ref=String(o.ref||''),amt=Number(o.amount||0);
+    if(!(amt>0)||!/^\d{4}-\d{2}-\d{2}$/.test(String(o.date||''))){await claim('failed','bad amount/date');continue}
+    if(ref&&db.payments.some(x=>!x.voided&&x.ref===ref)){await claim('applied','already recorded');continue}
+    if(isMonthLocked(o.date)){await claim('failed','month locked');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const s2=db.students.find(x=>x.id===o.studentId)||s;try{ensureCycleBills()}catch(e){}
+    const al=autoAllocate(s2.id,amt);
+    db.payments.push({id:crypto.randomUUID(),receipt:'RCP-'+Date.now().toString().slice(-6)+String(done).padStart(2,'0'),studentId:s2.id,date:o.date,amount:amt,mode:o.mode||'UPI',ref,note:o.note||'',allocations:al.allocations,advanceAfter:al.advance,voided:false});
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'CREATE',entity:'Payment (Paytm statement)',details:s2.name+' '+o.date+' ₹'+amt+(ref?' '+ref:'')});done++;
    } else await claim('failed','unknown op');
   }
   if(done){db.audit=db.audit.slice(0,300);save();renderAll(true);toast(done+' fixes applied ✅')}
