@@ -3490,6 +3490,16 @@ async function patchFetch(){
     db.bills.forEach(x=>{if(x.studentId===s2.id&&!x.voided&&x.cycleStart&&x.cycleStart>last){x.voided=true;x.stale=true}});
     s2.active=false;s2.leftDate=last;try{reallocAdvance(s2.id)}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student left',details:s2.name+' '+last});done++;
+   } else if(o.type==='setPlan'){
+    // new rate (and meals) from a date, like Students → Change Rate: months starting on/after 'from' use the new rate
+    const s2=db.students.find(x=>x.id===o.studentId)||s,from=String(o.from||''),rate=Number(o.rate||0);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!(rate>0)){await claim('failed','bad date/rate');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const old=Number(s2.rate||0);if(!s2.rateChanges||!s2.rateChanges.length)s2.rateChanges=[{from:'0000-01-01',rate:old}];
+    s2.rateChanges=s2.rateChanges.filter(c=>c.from!==from);s2.rateChanges.push({from,rate});s2.rate=rate;
+    const ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));if(ml.length)s2.meals=FULL_MEALS.filter(m=>ml.includes(m));
+    try{ensureCycleBills()}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student plan',details:s2.name+': ₹'+old+' → ₹'+rate+' from '+from+(ml.length?' ('+s2.meals.join(', ')+')':'')});done++;
    } else if(o.type==='setMeals'){
     const s2=db.students.find(x=>x.id===o.studentId)||s,ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));
     if(!ml.length){await claim('failed','no meals');continue}
