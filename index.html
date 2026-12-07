@@ -617,6 +617,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 
 <section class="section active" id="home">
+<div class="form" id="mealCard" style="border:2px solid #25a05a"><h3>🍽 Aaj kitni khayengi <span id="mealDate" class="mini"></span></h3><div class="mini">Absent wali ladkiyan hata kar. Naya absent aate hi ye apne aap badal jata hai.</div><div id="mealTiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:8px"></div><div id="mealOff"></div><div class="actions" style="margin-top:10px"><button class="btn primary" onclick="shareMealCount()">📤 WhatsApp par bhejo</button><button class="btn" id="mealDayBtn" onclick="mealDayOff=mealDayOff?0:1;renderMealCard()">Kal ka dekho</button></div></div>
 <div class="row3">
 <div class="card"><div class="k">No Payment This Month</div><div class="v" id="noPay">0</div></div>
 <div class="card"><div class="k">Partial Bills</div><div class="v" id="partial">0</div></div>
@@ -2708,7 +2709,7 @@ function renderBatchCard(){
  const kind=r=>[r.full?`Full ${r.full}`:'',r.half?`Half ${r.half}`:'',r.ld?`Lunch+Dinner ${r.ld}`:'',r.brk?`Breakfast ${r.brk}`:'',r.daily?`Daily ${r.daily}`:''].filter(Boolean).join(' • ');
  el.innerHTML=rows.map(r=>`<div onclick="showBatch('${esc(r.k)}')" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #eee"><div><span style="font-size:20px;font-weight:800">${esc(r.k)}</span> <b>— ${r.act} students</b>${r.inact?` <span class="mini">(+${r.inact} inactive)</span>`:''}<div class="mini">${kind(r)}</div></div><div style="text-align:right"><div class="mini">Received this month: <b class="ok">${money(r.paid)}</b></div><div class="mini">Due: <b class="${r.due>0.5?'bad':'ok'}">${money(r.due)}</b></div></div></div>`).join('')||'<p class="mini">No students yet.</p>';
 }
-function renderHome(){renderBatchCard();renderHomeSearch();renderDayCard();renderSanity();renderCycleAlerts();const ub=$('undoBtn');if(ub){const n=undoList().length;ub.disabled=!n;ub.style.opacity=n?1:.5;ub.textContent=n?'↩ Undo':'↩ Undo (nothing)'}
+function renderHome(){try{renderMealCard()}catch(e){console.error(e)}renderBatchCard();renderHomeSearch();renderDayCard();renderSanity();renderCycleAlerts();const ub=$('undoBtn');if(ub){const n=undoList().length;ub.disabled=!n;ub.style.opacity=n?1:.5;ub.textContent=n?'↩ Undo':'↩ Undo (nothing)'}
  const month=$('billMonth').value,total=db.bills.filter(b=>!b.voided&&b.month===month).reduce((a,b)=>a+b.finalAmount,0),paid=db.payments.filter(p=>!p.voided&&p.date.startsWith(month)).reduce((a,p)=>a+p.amount,0);
  const bd=activeStudents().map(s=>balance(s.id));$('mBilling').textContent=money(total);$('mCollected').textContent=money(paid);$('mDue').textContent=money(bd.reduce((a,b)=>a+b.due,0));$('mAdvance').textContent=money(bd.reduce((a,b)=>a+b.advance,0));
  let no=activeStudents().filter(s=>!db.payments.some(p=>!p.voided&&p.studentId===s.id&&p.date.startsWith(month))).length;let partial=db.bills.filter(b=>!b.voided&&b.month===month&&billStatus(b)==='Partial').length;
@@ -2962,6 +2963,38 @@ function renderDayMeals(){
  const f=c=>`B ${c.Breakfast} • L ${c.Lunch} • S ${c.Snacks} • D ${c.Dinner}`;
  el.innerHTML=`🍽 <b>Eating today:</b> ${f(a)}<br>🍽 <b>Tomorrow (based on leave so far):</b> ${f(b)}`;
 }
+/* ---- Aaj kitni khayengi: today's (or tomorrow's) meal count for the kitchen, absent girls left out ---- */
+let mealDayOff=0;
+const MEAL_FINAL={Breakfast:'08:00',Lunch:'10:30',Snacks:'17:00',Dinner:'18:00'}; // after this time today's number does not change any more
+function mealSheet(d){
+ const out={d,eat:{Breakfast:0,Lunch:0,Snacks:0,Dinner:0},off:{Breakfast:0,Lunch:0,Snacks:0,Dinner:0},full:[],part:[]};
+ activeStudents().forEach(s=>{
+  if(s.join&&s.join>d)return;
+  const sm=FULL_MEALS.filter(m=>((s.meals&&s.meals.length)?s.meals:FULL_MEALS).includes(m)),sk=new Set();
+  db.skips.forEach(x=>{if(!x.voided&&x.studentId===s.id&&x.date===d)(x.meals||[]).forEach(m=>sk.add(m))});
+  const offM=sm.filter(m=>sk.has(m));
+  sm.forEach(m=>{if(sk.has(m))out.off[m]++;else out.eat[m]++});
+  if(offM.length&&offM.length===sm.length)out.full.push(s.name);else if(offM.length)out.part.push(s.name+' ('+offM.join(', ')+')');
+ });
+ out.full.sort((a,b)=>a.localeCompare(b));out.part.sort((a,b)=>a.localeCompare(b));return out;
+}
+function renderMealCard(){
+ const el=$('mealTiles');if(!el)return;
+ const d=dAdd(todayStr(),mealDayOff),m=mealSheet(d),now=new Date().toTimeString().slice(0,5);
+ $('mealDate').textContent=(mealDayOff?'— Kal ':'— Aaj ')+fmtD(d);
+ el.innerHTML=FULL_MEALS.map(k=>{const fin=!mealDayOff&&now>=MEAL_FINAL[k];return `<div class="card" style="text-align:center;padding:10px 4px"><div class="k">${k}</div><div class="v" style="font-size:30px">${m.eat[k]}</div><div class="mini">${m.off[k]} off${fin?'<br>✅ pakka':''}</div></div>`}).join('');
+ $('mealOff').innerHTML=(m.full.length?`<div class="mini" style="margin-top:8px"><b>Pura din off (${m.full.length}):</b> ${m.full.map(esc).join(', ')}</div>`:'')
+  +(m.part.length?`<div class="mini" style="margin-top:4px"><b>Kuch khana off (${m.part.length}):</b> ${m.part.map(esc).join(', ')}</div>`:'')
+  +(!m.full.length&&!m.part.length?'<div class="mini" style="margin-top:8px">Koi off nahi.</div>':'');
+ const b=$('mealDayBtn');if(b)b.textContent=mealDayOff?'Aaj ka dekho':'Kal ka dekho';
+}
+function mealText(d){
+ const m=mealSheet(d);
+ return `🍽 Shri Ji Mess — ${d===todayStr()?'Aaj':'Kal'} ${fmtD(d)} ka khana\nBreakfast: ${m.eat.Breakfast}\nLunch: ${m.eat.Lunch}\nSnacks: ${m.eat.Snacks}\nDinner: ${m.eat.Dinner}`
+  +(m.full.length?`\n\nPura din off (${m.full.length}): ${m.full.join(', ')}`:'')+(m.part.length?`\nKuch khana off: ${m.part.join(', ')}`:'');
+}
+function shareMealCount(){window.open('https://wa.me/?text='+encodeURIComponent(mealText(dAdd(todayStr(),mealDayOff))),'_blank')}
+setInterval(()=>{if(document.visibilityState==='visible')try{renderMealCard()}catch(e){}},60000);
 /* ---- Ageing ---- */
 function ageOf(sid){
  const t=todayStr();let oldest=null;
