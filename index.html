@@ -2622,6 +2622,29 @@ function psInfo(s,month){
  else if(due<=0.5&&(paidIn>0||adv>0||b.total>0))st='done';else if(paidIn>0)st='part';else st='due';
  return {b,paidIn,due,adv,st,nobill:b.total===0&&paidIn===0,mb,mTot,mAl,mDue:Math.max(0,mTot-mAl)};
 }
+/* ---- Fees ki kist: how many full monthly fees (₹3800 / ₹3600 / ₹3400) she has paid, in plain words ---- */
+function feeKistHtml(sid){
+ const s=db.students.find(x=>x.id===sid);if(!s)return '';
+ const fee=Number(s.rate)||0,t=todayStr(),b=balance(sid);
+ const pays=db.payments.filter(p=>p.studentId===sid&&!p.voided).sort((a,c)=>String(a.date).localeCompare(String(c.date)));
+ const paid=pays.reduce((a,p)=>a+Number(p.amount||0),0);
+ const bl=billsFor(sid).filter(x=>x.cycleStart&&x.cycleStart<=t);
+ const months=bl.length,billTot=billsFor(sid).reduce((a,x)=>a+Number(x.finalAmount||x.amount||0),0),cut=bl.reduce((a,x)=>a+Number(x.mealCut||0),0);
+ const full=fee>0?Math.floor((paid+0.5)/fee):0,rest=Math.round(paid-full*fee);
+ const tile=(k,v,sub,cls)=>`<div class="card" style="text-align:center;padding:10px 6px"><div class="k">${k}</div><div class="v ${cls||''}" style="font-size:28px">${v}</div><div class="mini">${sub}</div></div>`;
+ const tag=a=>fee>0&&Math.abs(a-fee)<1?'<span class="tag ok">✅ poori kist</span>':fee>0&&a>fee?'<span class="tag">➕ kist se zyada</span>':'<span class="tag gold">thoda</span>';
+ const rows=pays.map((p,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid rgba(128,128,128,.2)"><span>${i+1}. ${fmtD(p.date)}/${String(p.date).slice(2,4)} • <b>${money(p.amount)}</b> <span class="mini">${esc(p.mode||'')}</span></span>${tag(Number(p.amount||0))}</div>`).join('');
+ const end=b.due>0.5?`<b class="bad">${money(b.due)} baaki</b>`:b.advance>0.5?`<b class="blue">${money(b.advance)} advance</b>`:'<b class="ok">sab clear ✅</b>';
+ return `<div class="form" style="margin:8px 0;padding:10px;border:2px solid #25a05a">
+  <h3 style="margin:0 0 6px">💳 Fees ki kist <span class="mini">(1 kist = ${money(fee)}, ek mahine ki fees)</span></h3>
+  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+   ${tile('Kitni kist di',full,(full?full+' × '+money(fee):'abhi koi poori kist nahi')+(rest>0?' + '+money(rest):''),'ok')}
+   ${tile('Kitne mahine shuru',months,months?'pehla '+fmtD(bl.map(x=>x.cycleStart).sort()[0]):'—','')}
+  </div>
+  <div class="mini" style="margin-top:8px">Hisab: ${months} mahine ka bill <b>${money(billTot)}</b>${cut>0.5?` (absent ki chhoot ${money(cut)} kaat kar)`:''} − jama <b>${money(paid)}</b> = ${end}</div>
+  ${pays.length?`<div style="margin-top:6px"><div class="mini"><b>Jama kiye gaye paise:</b></div>${rows}</div>`:'<div class="mini" style="margin-top:6px">Abhi tak koi payment nahi aaya.</div>'}
+ </div>`;
+}
 function billChipsHtml(sid){
  const bl=billsFor(sid).filter(x=>x.cycleStart||x.month).sort((a,b)=>String(a.cycleStart||a.month).localeCompare(String(b.cycleStart||b.month))).slice(-4);
  if(!bl.length)return '';
@@ -3124,7 +3147,8 @@ function openStudent(sid){
  $('modalTitle').textContent=s.name+(s.batch?' • '+s.batch:'');
  $('modalBody').innerHTML=`<div class="mini">${esc(s.mobile||'no mobile')} • ${catName(s)} • ₹${s.rate}${s.active===false?' • <b class="bad">Left</b>':''}</div>
  <div class="grid" style="margin:8px 0"><div class="card"><div class="k">Total Due</div><div class="v bad">${money(b.due)}</div></div><div class="card"><div class="k">Overdue</div><div class="v bad">${money(od)}</div>${age?`<div class="mini">⏳ ${age} days</div>`:''}</div><div class="card"><div class="k">Advance</div><div class="v blue">${money(b.advance)}</div></div>${s.deposit>0?`<div class="card"><div class="k">Deposit</div><div class="v">${money(s.deposit)}</div></div>`:''}</div>
- <div class="mini" style="padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.10)">${billChipsHtml(sid)}</div>
+ ${feeKistHtml(sid)}
+ <details style="margin-top:6px"><summary class="mini" style="cursor:pointer">📅 Har mahine ka bill (detail)</summary><div class="mini" style="padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.10);margin-top:4px">${billChipsHtml(sid)}</div></details>
  ${(()=>{const H=payHabit(sid);return H.n>=2?`<div class="mini" style="margin-top:6px">⏱ Habit: ${H.avg>0?'usually '+H.avg+' days late':'pays on time or early'} (${H.n} payments)</div>`:''})()}${c&&A?`<div class="mini" style="margin-top:6px">Current month ${fmtD(c.start)} → ${fmtD(c.end)} • Absent ${A.skipped} meal${A.cutOn?` • Deduction ₹${Math.round(A.cut)}`:` • To be served ${A.left} meal${A.ext?` • ${A.ext} days badha`:''}`}</div>`:''}
  <h4 style="margin:12px 0 4px">💰 Payments</h4><div class="actions">${B(`closeModal();payNow('${sid}')`,'💰 Receive Payment','primary')}${B(`openCharge('${sid}')`,'➕ Extra / Discount')}${s.portalToken?B(`portalSend('${sid}')`,'🔗 Send Student Link'):''}${B(`sendBillPdf('${sid}')`,'📄 Send PDF Bill','primary')}${B(`showStatement('${sid}')`,'📄 Statement (text)')}${B(`ledger('${sid}')`,'📒 Ledger')}</div>
  <h4 style="margin:12px 0 4px">📅 Attendance / Absent</h4><div class="actions">${B(`closeModal();$('abSearch').value='${esc(s.name).replace(/'/g,'')}';openAbsentBoard();renderAbsentBoard()`,'⚡ Mark Absent','primary')}${B(`openMealCalc('${sid}')`,'🧮 Meal Deduction Calculator')}${B(`closeModal();go('attendance');$('lvStudent').value='${sid}';$('lvStudent').scrollIntoView({behavior:'smooth',block:'center'})`,'🏖 Long leave')}</div>
