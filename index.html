@@ -650,7 +650,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 <section class="section" id="students">
 <div class="form"><h3>Add / Edit Student</h3><div class="row">
 <div class="field"><label>Name *</label><input id="sName"></div><div class="field"><label>Mobile (optional)</label><input id="sMobile"></div>
-<div class="field"><label>Batch (optional)</label><input id="sBatch"></div><div class="field"><label>Join Date</label><input id="sJoin" type="date"></div>
+<div class="field"><label>Batch (optional)</label><input id="sBatch"></div><div class="field"><label>Ladki / Ladka (WhatsApp par Ma'am ya Sir)</label><select id="sGender"><option value="F">Ladki — Ma'am</option><option value="M">Ladka — Sir</option></select></div><div class="field"><label>Join Date</label><input id="sJoin" type="date"></div>
 <div class="field"><label>Plan</label><select id="sPlan" onchange="onPlanChange()"><option value="monthly">Monthly (Full Day)</option><option value="half">Half Day (1 Meal)</option><option value="daily">Daily</option></select></div><div class="field"><label id="rateLabel">Monthly Rate</label><input id="sRate" type="number" value="3800"></div><div class="field"><label>How many days of plan? (blank = full month; e.g. 15 or 10)</label><input id="sDays" type="number" min="1" max="30" placeholder="full month"></div>
 </div><div class="field"><label>Category (which meals are included)</label><select id="sCat" onchange="onCatChange()"><option value="full">Full — Breakfast + Lunch + Snacks + Dinner</option><option value="ld">Without Breakfast-Snacks — Lunch + Dinner only</option><option value="custom">Custom (choose meals below)</option></select></div><div class="field"><label><input type="checkbox" id="sTill"> Bill only till today (days after today are not charged)</label></div><div class="field"><label id="mealsLabel">Meals</label><div class="actions" id="mealChecks"></div></div>
 <div class="field"><label>Per-Meal Rate (₹/day) — required for deducting skip/leave amount</label><div class="row" id="mealRates" style="grid-template-columns:repeat(4,1fr)"></div></div>
@@ -1218,20 +1218,20 @@ function saveStudent(){
  if(editingStudentId){
    const s=db.students.find(x=>x.id===editingStudentId);
    if(s){
-     s.name=name;s.tillToday=$('sTill').checked;s.mobile=$('sMobile').value.trim();s.batch=$('sBatch').value.trim();s.join=$('sJoin').value;s.plan=$('sPlan').value;{const nr=Number($('sRate').value||0);if(nr!==Number(s.rate)){s.rateChanges=[]}s.rate=nr}s.days=Number($('sDays').value||0)||0;s.meals=selectedMeals;s.mealRate=mealRate;
+     s.name=name;s.gender=$('sGender')&&$('sGender').value==='M'?'M':'F';s.tillToday=$('sTill').checked;s.mobile=$('sMobile').value.trim();s.batch=$('sBatch').value.trim();s.join=$('sJoin').value;s.plan=$('sPlan').value;{const nr=Number($('sRate').value||0);if(nr!==Number(s.rate)){s.rateChanges=[]}s.rate=nr}s.days=Number($('sDays').value||0)||0;s.meals=selectedMeals;s.mealRate=mealRate;
      audit('UPDATE','Student',name);
    }
  } else {
-   const s={id:crypto.randomUUID(),tillToday:$('sTill').checked,name,mobile:$('sMobile').value.trim(),batch:$('sBatch').value.trim(),join:$('sJoin').value||todayStr(),plan:$('sPlan').value,rate:Number($('sRate').value||0),days:Number($('sDays').value||0)||0,active:true,meals:selectedMeals,mealRate};
+   const s={id:crypto.randomUUID(),gender:$('sGender')&&$('sGender').value==='M'?'M':'F',tillToday:$('sTill').checked,name,mobile:$('sMobile').value.trim(),batch:$('sBatch').value.trim(),join:$('sJoin').value||todayStr(),plan:$('sPlan').value,rate:Number($('sRate').value||0),days:Number($('sDays').value||0)||0,active:true,meals:selectedMeals,mealRate};
    db.students.push(s);audit('CREATE','Student',name);
  }
  clearStudent();renderAll();alert('Student saved');
 }
-function clearStudent(){if($('sCat'))$('sCat').value='full';if($('sTill'))$('sTill').checked=false;['sName','sMobile','sBatch'].forEach(id=>$(id).value='');$('sJoin').value=todayStr();$('sPlan').value='monthly';$('sRate').value=3800;if($('sDays'))$('sDays').value='';renderMealChecks();renderMealRateInputs();onPlanChange();editingStudentId=null;const btn=$('studentSaveBtn');if(btn)btn.textContent='Save Student'}
+function clearStudent(){if($('sCat'))$('sCat').value='full';if($('sTill'))$('sTill').checked=false;['sName','sMobile','sBatch'].forEach(id=>$(id).value='');if($('sGender'))$('sGender').value='F';$('sJoin').value=todayStr();$('sPlan').value='monthly';$('sRate').value=3800;if($('sDays'))$('sDays').value='';renderMealChecks();renderMealRateInputs();onPlanChange();editingStudentId=null;const btn=$('studentSaveBtn');if(btn)btn.textContent='Save Student'}
 function editStudent(id){
  const s=db.students.find(x=>x.id===id);if(!s)return;
  editingStudentId=id;
- $('sName').value=s.name;$('sMobile').value=s.mobile||'';$('sBatch').value=s.batch||'';$('sJoin').value=s.join||todayStr();$('sPlan').value=s.plan;$('sRate').value=s.rate;$('sDays').value=s.days||'';
+ $('sName').value=s.name;if($('sGender'))$('sGender').value=s.gender==='M'?'M':'F';$('sMobile').value=s.mobile||'';$('sBatch').value=s.batch||'';$('sJoin').value=s.join||todayStr();$('sPlan').value=s.plan;$('sRate').value=s.rate;$('sDays').value=s.days||'';
  renderMealChecks();
  $('mealChecks').querySelectorAll('input').forEach(el=>{el.checked=(s.meals||[]).includes(el.value)});
  $('sCat').value=catOf(s);$('sTill').checked=!!s.tillToday;
@@ -3033,7 +3033,7 @@ let bsQ=[],bsI=0;
 let rmQ=[],rmI=0,rmSkipped=0;
 function remindText(s){
  const nm=String(s.name||'').trim().split(' ')[0];
- return `Namaste ${nm} Ma'am 🙏\n\nAapki Shri Ji Mess ki fee due hai. Kripya apni suvidha anusaar jald se jald jama kar dijiye.\n\nAgar aap fee jama kar chuki hain, to bas *Fee jama kar di hai* likh kar reply kar dijiye. Hum aapke account mein update karke receipt bhej denge.\n\nDhanyavaad!\n— Shri Ji Mess & Mini Cafe`;
+ return `Namaste ${nm} ${s.gender==='M'?'Sir':"Ma'am"} 🙏\n\nAapki Shri Ji Mess ki fee due hai. Kripya apni suvidha anusaar jald se jald jama kar dijiye.\n\nAgar fee jama ho chuki hai, to bas *Fee jama kar di hai* likh kar reply kar dijiye. Hum aapke account mein update karke receipt bhej denge.\n\nDhanyavaad!\n— Shri Ji Mess & Mini Cafe`;
 }
 // a new girl who has paid nothing at all yet (2+ days after joining): her fee does not show as overdue until the month ends
 function newUnpaid(s){return !!s.join&&s.join<=dAdd(todayStr(),-2)&&!db.payments.some(p=>p.studentId===s.id&&!p.voided&&Number(p.amount)>0)}
@@ -3568,6 +3568,10 @@ async function patchFetch(){
     db.bills.forEach(x=>{if(x.studentId===s2.id&&!x.voided&&x.cycleStart&&x.cycleStart>last){x.voided=true;x.stale=true}});
     s2.active=false;s2.leftDate=last;try{reallocAdvance(s2.id)}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student left',details:s2.name+' '+last});done++;
+   } else if(o.type==='setGender'){
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const s2=db.students.find(x=>x.id===o.studentId)||s;s2.gender=o.gender==='M'?'M':'F';
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student ladki/ladka',details:s2.name+': '+(s2.gender==='M'?'Ladka (Sir)':'Ladki (Ma\'am)')});done++;
    } else if(o.type==='setPlan'){
     // new rate (and meals) from a date, like Students → Change Rate: months starting on/after 'from' use the new rate
     const s2=db.students.find(x=>x.id===o.studentId)||s,from=String(o.from||''),rate=Number(o.rate||0);
