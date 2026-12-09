@@ -617,6 +617,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 
 <section class="section active" id="home">
+<div class="form" id="waPayCard" style="border:2px solid #d4a017;display:none"></div>
 <div class="form" id="mealCard" style="border:2px solid #25a05a"><h3>🍽 Aaj kitni khayengi <span id="mealDate" class="mini"></span></h3><div class="mini">Absent wali ladkiyan hata kar. Naya absent aate hi ye apne aap badal jata hai.</div><div id="mealTiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:8px"></div><div id="mealOff"></div><div class="actions" style="margin-top:10px"><button class="btn primary" onclick="shareMealCount()">📤 WhatsApp par bhejo</button><button class="btn" id="mealDayBtn" onclick="mealDayOff=mealDayOff?0:1;renderMealCard()">Kal ka dekho</button></div></div>
 <div class="row3">
 <div class="card"><div class="k">No Payment This Month</div><div class="v" id="noPay">0</div></div>
@@ -1014,7 +1015,7 @@ async function startApp(user){
   try{autoSnapshotDaily()}catch(e){console.error(e)}
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
-  try{waFetch();patchFetch();feeDueSync();feeRemSync();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
+  try{waFetch();patchFetch();feeDueSync();feeRemSync();waPayFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch();waPayFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
   checkBackupReminder();
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
@@ -2633,7 +2634,7 @@ function feeKistHtml(sid){
  const full=fee>0?Math.floor((paid+0.5)/fee):0,rest=Math.round(paid-full*fee);
  const tile=(k,v,sub,cls)=>`<div class="card" style="text-align:center;padding:10px 6px"><div class="k">${k}</div><div class="v ${cls||''}" style="font-size:28px">${v}</div><div class="mini">${sub}</div></div>`;
  const tag=a=>fee>0&&Math.abs(a-fee)<1?'<span class="tag ok">✅ poori kist</span>':fee>0&&a>fee?'<span class="tag">➕ kist se zyada</span>':'<span class="tag gold">thoda</span>';
- const rows=pays.map((p,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid rgba(128,128,128,.2)"><span>${i+1}. ${fmtD(p.date)}/${String(p.date).slice(2,4)} • <b>${money(p.amount)}</b> <span class="mini">${esc(p.mode||'')}</span></span>${tag(Number(p.amount||0))}</div>`).join('');
+ const rows=pays.map((p,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid rgba(128,128,128,.2)"><span>${i+1}. ${fmtD(p.date)}/${String(p.date).slice(2,4)} • <b>${money(p.amount)}</b> <span class="mini">${esc(p.mode||'')}${p.src==='whatsapp'?' • 📱 WhatsApp'+(p.verified?'':' (check)'):''}</span></span>${tag(Number(p.amount||0))}</div>`).join('');
  const end=b.due>0.5?`<b class="bad">${money(b.due)} baaki</b>`:b.advance>0.5?`<b class="blue">${money(b.advance)} advance</b>`:'<b class="ok">sab clear ✅</b>';
  return `<div class="form" style="margin:8px 0;padding:10px;border:2px solid #25a05a">
   <h3 style="margin:0 0 6px">💳 Fees ki kist <span class="mini">(1 kist = ${money(fee)}, ek mahine ki fees)</span></h3>
@@ -2732,7 +2733,7 @@ function renderBatchCard(){
  const kind=r=>[r.full?`Full ${r.full}`:'',r.half?`Half ${r.half}`:'',r.ld?`Lunch+Dinner ${r.ld}`:'',r.brk?`Breakfast ${r.brk}`:'',r.daily?`Daily ${r.daily}`:''].filter(Boolean).join(' • ');
  el.innerHTML=rows.map(r=>`<div onclick="showBatch('${esc(r.k)}')" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #eee"><div><span style="font-size:20px;font-weight:800">${esc(r.k)}</span> <b>— ${r.act} students</b>${r.inact?` <span class="mini">(+${r.inact} inactive)</span>`:''}<div class="mini">${kind(r)}</div></div><div style="text-align:right"><div class="mini">Received this month: <b class="ok">${money(r.paid)}</b></div><div class="mini">Due: <b class="${r.due>0.5?'bad':'ok'}">${money(r.due)}</b></div></div></div>`).join('')||'<p class="mini">No students yet.</p>';
 }
-function renderHome(){try{renderMealCard()}catch(e){console.error(e)}renderBatchCard();renderHomeSearch();renderDayCard();renderSanity();renderCycleAlerts();const ub=$('undoBtn');if(ub){const n=undoList().length;ub.disabled=!n;ub.style.opacity=n?1:.5;ub.textContent=n?'↩ Undo':'↩ Undo (nothing)'}
+function renderHome(){try{renderMealCard()}catch(e){console.error(e)}try{renderWaPayCard()}catch(e){console.error(e)}renderBatchCard();renderHomeSearch();renderDayCard();renderSanity();renderCycleAlerts();const ub=$('undoBtn');if(ub){const n=undoList().length;ub.disabled=!n;ub.style.opacity=n?1:.5;ub.textContent=n?'↩ Undo':'↩ Undo (nothing)'}
  const month=$('billMonth').value,total=db.bills.filter(b=>!b.voided&&b.month===month).reduce((a,b)=>a+b.finalAmount,0),paid=db.payments.filter(p=>!p.voided&&p.date.startsWith(month)).reduce((a,p)=>a+p.amount,0);
  const bd=activeStudents().map(s=>balance(s.id));$('mBilling').textContent=money(total);$('mCollected').textContent=money(paid);$('mDue').textContent=money(bd.reduce((a,b)=>a+b.due,0));$('mAdvance').textContent=money(bd.reduce((a,b)=>a+b.advance,0));
  let no=activeStudents().filter(s=>!db.payments.some(p=>!p.voided&&p.studentId===s.id&&p.date.startsWith(month))).length;let partial=db.bills.filter(b=>!b.voided&&b.month===month&&billStatus(b)==='Partial').length;
@@ -3031,11 +3032,13 @@ let bsQ=[],bsI=0;
 /* ---- Payment reminders (one tap each, WhatsApp) ---- */
 let rmQ=[],rmI=0,rmSkipped=0;
 function remindText(s){
- const amt=Math.round(overdueDue(s.id)),nm=String(s.name||'').trim().split(' ')[0];
- return `Hello ${nm} Ma’am,\n\nAapka Shri Ji Mess ka monthly subscription complete ho gaya hai. Kindly kal tak ₹${amt.toLocaleString('en-IN')} ki payment jama karwa dein.\n\nAgar payment ho chuka hai to is message ko ignore karein.\n\nThank you for your cooperation.\nShri Ji Mess & Mini Cafe`;
+ const nm=String(s.name||'').trim().split(' ')[0];
+ return `Namaste ${nm} Ma'am 🙏\n\nAapki Shri Ji Mess ki fee due hai. Kripya apni suvidha anusaar jald se jald jama kar dijiye.\n\nAgar aap fee jama kar chuki hain, to bas *Fee jama kar di hai* likh kar reply kar dijiye. Hum aapke account mein update karke receipt bhej denge.\n\nDhanyavaad!\n— Shri Ji Mess & Mini Cafe`;
 }
+// a new girl who has paid nothing at all yet (2+ days after joining): her fee does not show as overdue until the month ends
+function newUnpaid(s){return !!s.join&&s.join<=dAdd(todayStr(),-2)&&!db.payments.some(p=>p.studentId===s.id&&!p.voided&&Number(p.amount)>0)}
 function startReminders(all){
- const t=todayStr(),list=activeStudents().filter(s=>overdueDue(s.id)>0.5).sort((a,b)=>overdueDue(b.id)-overdueDue(a.id));
+ const t=todayStr(),list=activeStudents().filter(s=>overdueDue(s.id)>0.5||newUnpaid(s)).sort((a,b)=>overdueDue(b.id)-overdueDue(a.id));
  if(!list.length)return alert('No student is overdue yet (month completed and payment pending).');
  rmQ=all?list:list.filter(s=>!s.lastRemind||dDiff(t,s.lastRemind)>=3);rmSkipped=list.length-rmQ.length;rmI=0;
  if(!rmQ.length){$('modalTitle').textContent='🔔 Payment Reminders';$('modalBody').innerHTML=`<p>All ${list.length} overdue students were already reminded in the last 3 days. ✅</p><div class="actions"><button class="btn" onclick="startReminders(true)">Show them anyway</button></div>`;$('modal').classList.add('show');return}
@@ -3044,7 +3047,7 @@ function startReminders(all){
 function showReminder(){
  const s=rmQ[rmI];if(!s){closeModal();toast('Reminders done ✅ ('+rmQ.length+' students)');renderAll();return}
  $('modalTitle').textContent=`🔔 Reminder — ${rmI+1}/${rmQ.length}`;
- $('modalBody').innerHTML=`<div><b>${esc(s.name)}</b> ${s.batch?'('+esc(s.batch)+') ':''}• Due: <b class="bad">${money(overdueDue(s.id))}</b> • ${esc(s.mobile||'no mobile')}</div>${s.lastRemind?`<div class="mini">Last reminder: ${fmtD(s.lastRemind)}</div>`:''}<pre style="white-space:pre-wrap;font-family:inherit;background:#0b0d11;color:#e8eaf0;padding:12px;border-radius:10px;margin-top:8px">${esc(remindText(s))}</pre><div class="actions"><button class="btn primary" onclick="reminderSend()">📲 Send on WhatsApp & Next</button><button class="btn" onclick="rmI++;showReminder()">Skip, Next</button></div>${rmSkipped&&rmI===0?`<p class="mini">${rmSkipped} students skipped (reminded in the last 3 days). <a href="#" onclick="startReminders(true);return false">Show all</a></p>`:''}`;
+ $('modalBody').innerHTML=`<div><b>${esc(s.name)}</b> ${s.batch?'('+esc(s.batch)+') ':''}• ${overdueDue(s.id)>0.5?`Due: <b class="bad">${money(overdueDue(s.id))}</b>`:'<b class="gold">Nayi — abhi tak koi payment nahi</b>'} • ${esc(s.mobile||'no mobile')}</div>${s.lastRemind?`<div class="mini">Last reminder: ${fmtD(s.lastRemind)}</div>`:''}<pre style="white-space:pre-wrap;font-family:inherit;background:#0b0d11;color:#e8eaf0;padding:12px;border-radius:10px;margin-top:8px">${esc(remindText(s))}</pre><div class="actions"><button class="btn primary" onclick="reminderSend()">📲 Send on WhatsApp & Next</button><button class="btn" onclick="rmI++;showReminder()">Skip, Next</button></div>${rmSkipped&&rmI===0?`<p class="mini">${rmSkipped} students skipped (reminded in the last 3 days). <a href="#" onclick="startReminders(true);return false">Show all</a></p>`:''}`;
  $('modal').classList.add('show');
 }
 function reminderSend(){const s=rmQ[rmI];if(!s)return;waSend(s,remindText(s));s.lastRemind=todayStr();s.remindCount=(s.remindCount||0)+1;save();rmI++;setTimeout(showReminder,400)}
@@ -3477,6 +3480,23 @@ function feeDueSync(){
   const stale=((cur&&cur.data)||[]).map(r=>r.student_id).filter(id=>!ids.has(id));if(stale.length)await sb.from('fee_due').delete().in('student_id',stale);
  }catch(e){console.error('feeDueSync',e)}},4000);
 }
+/* Fee payments the girls reported on WhatsApp ("Fee jama kar di"): already added to their account with a receipt; owner ticks them off after checking Paytm / cash */
+let waAsked=[];
+async function waPayFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;const {data,error}=await sb.from('fee_claims').select('id,student_id,name,status,created_at').eq('status','asked').gte('created_at',new Date(Date.now()-7*864e5).toISOString()).order('created_at',{ascending:false});if(error)return;waAsked=data||[];renderWaPayCard()}catch(e){}}
+function renderWaPayCard(){
+ const el=$('waPayCard');if(!el)return;
+ const ps=db.payments.filter(p=>p.src==='whatsapp'&&!p.voided&&!p.verified).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ const ask=waAsked.filter(c=>Date.now()-Date.parse(c.created_at)>2*3600e3); // she said "paid" but gave no amount for 2 hours
+ if(!ps.length&&!ask.length){el.style.display='none';el.innerHTML='';return}
+ const nm=id=>esc((db.students.find(s=>s.id===id)||{}).name||'?'),row='display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid rgba(128,128,128,.2)';
+ el.style.display='';
+ el.innerHTML=`<h3>💰 WhatsApp par aaye fee payment</h3><div class="mini">Ladki ne bataya, account mein jud chuka hai aur receipt chali gayi hai. Paytm / cash se mila kar tick karo.</div>`
+  +ps.map(p=>`<div style="${row}"><span><b>${nm(p.studentId)}</b> • ${money(p.amount)} <span class="mini">${esc(p.mode||'')} • ${fmtD(p.date)} • ${esc(p.receipt||'')}</span></span><span style="white-space:nowrap"><button class="btn primary" onclick="waPayOk('${p.id}')">✔ Mil gaya</button> <button class="btn" onclick="waPayBad('${p.id}')">✖ Nahi mila</button></span></div>`).join('')
+  +ask.map(c=>`<div style="${row}"><span>⏳ <b>${esc(c.name||nm(c.student_id))}</b> <span class="mini">ne kaha fee jama kar di, amount nahi bataya — poochh kar payment jod lo</span></span><button class="btn" onclick="waAskDone('${c.id}')">Ho gaya</button></div>`).join('');
+}
+function waPayOk(id){const p=db.payments.find(x=>x.id===id);if(!p)return;p.verified=true;audit('UPDATE','Payment checked (WhatsApp)',`${p.receipt} ${money(p.amount)}`);save();renderAll();try{sb.from('fee_claims').update({status:'done',updated_at:new Date().toISOString()}).eq('receipt',p.receipt).then(()=>{})}catch(e){}}
+function waPayBad(id){const p=db.payments.find(x=>x.id===id);if(!p)return;voidPayment(id);if(p.voided){try{sb.from('fee_claims').update({status:'void',updated_at:new Date().toISOString()}).eq('receipt',p.receipt).then(()=>{})}catch(e){}renderWaPayCard()}}
+async function waAskDone(id){try{await sb.from('fee_claims').update({status:'done',updated_at:new Date().toISOString()}).eq('id',id)}catch(e){}waAsked=waAsked.filter(c=>c.id!==id);renderWaPayCard()}
 /* Automatic reminders sent by the server -> mark lastRemind so the manual list skips them */
 async function feeRemSync(){
  try{const since=dAdd(todayStr(),-7);const {data,error}=await sb.from('fee_reminders').select('student_id,created_at').eq('status',200).gte('created_at',since);if(error||!data)return;
@@ -3527,8 +3547,9 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const s2=db.students.find(x=>x.id===o.studentId)||s;try{ensureCycleBills()}catch(e){}
     const al=autoAllocate(s2.id,amt);
-    db.payments.push({id:crypto.randomUUID(),receipt:'RCP-'+Date.now().toString().slice(-6)+String(done).padStart(2,'0'),studentId:s2.id,date:o.date,amount:amt,mode:o.mode||'UPI',ref,note:o.note||'',allocations:al.allocations,advanceAfter:al.advance,voided:false});
-    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'CREATE',entity:'Payment (Paytm statement)',details:s2.name+' '+o.date+' ₹'+amt+(ref?' '+ref:'')});done++;
+    const wa=o.src==='whatsapp';
+    db.payments.push({id:crypto.randomUUID(),receipt:o.receipt||('RCP-'+Date.now().toString().slice(-6)+String(done).padStart(2,'0')),studentId:s2.id,date:o.date,amount:amt,mode:o.mode||'UPI',ref,note:o.note||'',allocations:al.allocations,advanceAfter:al.advance,voided:false,...(wa?{src:'whatsapp',verified:false}:{})});
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'CREATE',entity:wa?'Payment (WhatsApp - student ne bataya)':'Payment (Paytm statement)',details:s2.name+' '+o.date+' ₹'+amt+(ref?' '+ref:'')});done++;
    } else if(o.type==='voidPayment'){
     // remove one wrong/duplicate payment entry (matched by student + date + amount); its money stops counting, other payments re-allocate
     const s2=db.students.find(x=>x.id===o.studentId)||s,pay=db.payments.find(x=>!x.voided&&x.studentId===s2.id&&x.date===o.date&&Number(x.amount)===Number(o.amount));
