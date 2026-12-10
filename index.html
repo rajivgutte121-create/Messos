@@ -617,6 +617,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 
 <section class="section active" id="home">
+<div class="form" id="thaliCard" style="border:2px solid #3a7bd5;display:none"></div>
 <div class="form" id="waPayCard" style="border:2px solid #d4a017;display:none"></div>
 <div class="form" id="mealCard" style="border:2px solid #25a05a"><h3>🍽 Aaj kitni khayengi <span id="mealDate" class="mini"></span></h3><div class="mini">Absent wali ladkiyan hata kar. Naya absent aate hi ye apne aap badal jata hai.</div><div id="mealTiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:8px"></div><div id="mealOff"></div><div class="actions" style="margin-top:10px"><button class="btn primary" onclick="shareMealCount()">📤 WhatsApp par bhejo</button><button class="btn" id="mealDayBtn" onclick="mealDayOff=mealDayOff?0:1;renderMealCard()">Kal ka dekho</button></div></div>
 <div class="row3">
@@ -1015,7 +1016,7 @@ async function startApp(user){
   try{autoSnapshotDaily()}catch(e){console.error(e)}
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
-  try{waFetch();patchFetch();feeDueSync();feeRemSync();waPayFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch();waPayFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
+  try{waFetch();patchFetch();feeDueSync();feeRemSync();waPayFetch();thaliFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch();waPayFetch();thaliFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
   checkBackupReminder();
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
@@ -2733,7 +2734,7 @@ function renderBatchCard(){
  const kind=r=>[r.full?`Full ${r.full}`:'',r.half?`Half ${r.half}`:'',r.ld?`Lunch+Dinner ${r.ld}`:'',r.brk?`Breakfast ${r.brk}`:'',r.daily?`Daily ${r.daily}`:''].filter(Boolean).join(' • ');
  el.innerHTML=rows.map(r=>`<div onclick="showBatch('${esc(r.k)}')" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #eee"><div><span style="font-size:20px;font-weight:800">${esc(r.k)}</span> <b>— ${r.act} students</b>${r.inact?` <span class="mini">(+${r.inact} inactive)</span>`:''}<div class="mini">${kind(r)}</div></div><div style="text-align:right"><div class="mini">Received this month: <b class="ok">${money(r.paid)}</b></div><div class="mini">Due: <b class="${r.due>0.5?'bad':'ok'}">${money(r.due)}</b></div></div></div>`).join('')||'<p class="mini">No students yet.</p>';
 }
-function renderHome(){try{renderMealCard()}catch(e){console.error(e)}try{renderWaPayCard()}catch(e){console.error(e)}renderBatchCard();renderHomeSearch();renderDayCard();renderSanity();renderCycleAlerts();const ub=$('undoBtn');if(ub){const n=undoList().length;ub.disabled=!n;ub.style.opacity=n?1:.5;ub.textContent=n?'↩ Undo':'↩ Undo (nothing)'}
+function renderHome(){try{renderMealCard()}catch(e){console.error(e)}try{renderWaPayCard()}catch(e){console.error(e)}try{renderThaliCard()}catch(e){console.error(e)}renderBatchCard();renderHomeSearch();renderDayCard();renderSanity();renderCycleAlerts();const ub=$('undoBtn');if(ub){const n=undoList().length;ub.disabled=!n;ub.style.opacity=n?1:.5;ub.textContent=n?'↩ Undo':'↩ Undo (nothing)'}
  const month=$('billMonth').value,total=db.bills.filter(b=>!b.voided&&b.month===month).reduce((a,b)=>a+b.finalAmount,0),paid=db.payments.filter(p=>!p.voided&&p.date.startsWith(month)).reduce((a,p)=>a+p.amount,0);
  const bd=activeStudents().map(s=>balance(s.id));$('mBilling').textContent=money(total);$('mCollected').textContent=money(paid);$('mDue').textContent=money(bd.reduce((a,b)=>a+b.due,0));$('mAdvance').textContent=money(bd.reduce((a,b)=>a+b.advance,0));
  let no=activeStudents().filter(s=>!db.payments.some(p=>!p.voided&&p.studentId===s.id&&p.date.startsWith(month))).length;let partial=db.bills.filter(b=>!b.voided&&b.month===month&&billStatus(b)==='Partial').length;
@@ -3481,6 +3482,25 @@ function feeDueSync(){
   const stale=((cur&&cur.data)||[]).map(r=>r.student_id).filter(id=>!ids.has(id));if(stale.length)await sb.from('fee_due').delete().in('student_id',stale);
  }catch(e){console.error('feeDueSync',e)}},4000);
 }
+/* Thali to the room: the girl writes "Thali" on WhatsApp when she takes it and taps "Thali wapas rakh di" when it is back.
+   This card shows every thali still out; staff can tick one off here too. */
+let thaliRows=[],thaliToday={out:0,back:0};
+async function thaliFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;
+ const since=new Date(Date.now()-3*864e5).toISOString(),t0=new Date(todayStr()+'T00:00:00+05:30').toISOString();
+ const {data,error}=await sb.from('thali_log').select('id,student_id,name,meal,qty,status,out_at,back_at,reminded_at').gte('out_at',since).order('out_at',{ascending:true});if(error)return;
+ const rows=data||[];thaliRows=rows.filter(r=>r.status==='out');const td=rows.filter(r=>r.out_at>=t0);thaliToday={out:td.reduce((a,r)=>a+(r.qty||1),0),back:td.filter(r=>r.status==='back').reduce((a,r)=>a+(r.qty||1),0)};renderThaliCard()}catch(e){}}
+function thaliAgo(iso){const m=Math.round((Date.now()-Date.parse(iso))/60000);return m<60?m+' min':Math.floor(m/60)+' ghante'+(m%60?' '+(m%60)+' min':'')}
+function thaliClock(iso){return new Date(iso).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'})}
+function renderThaliCard(){
+ const el=$('thaliCard');if(!el)return;
+ if(!thaliRows.length&&!thaliToday.out){el.style.display='none';el.innerHTML='';return}
+ const row='display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid rgba(128,128,128,.2)';
+ const nm=r=>esc((db.students.find(s=>s.id===r.student_id)||{}).name||r.name||'?');
+ el.style.display='';
+ el.innerHTML=`<h3>🍽 Thali room mein <span class="mini">(aaj ${thaliToday.out} gayi • ${thaliToday.back} wapas)</span></h3>`
+  +(thaliRows.length?`<div class="mini">Ye thali abhi wapas nahi aayi. Ladki ke "Thali wapas rakh di" dabate hi yahan se hat jayegi.</div>`+thaliRows.map(r=>{const late=Date.now()-Date.parse(r.out_at)>2*3600e3;return `<div style="${row}"><span><b>${nm(r)}</b>${(r.qty||1)>1?' • '+r.qty+' thali':''} <span class="mini">${esc(r.meal||'')} • ${thaliClock(r.out_at)} se • <span class="${late?'bad':''}">${thaliAgo(r.out_at)}</span>${r.reminded_at?' • yaad dilaya':''}</span></span><button class="btn" onclick="thaliBack('${r.id}')">✔ Aa gayi</button></div>`}).join(''):'<div class="mini">✅ Saari thali wapas aa gayi.</div>');
+}
+async function thaliBack(id){try{await sb.from('thali_log').update({status:'back',back_at:new Date().toISOString(),back_by:'staff'}).eq('id',id).eq('status','out')}catch(e){}thaliRows=thaliRows.filter(r=>r.id!==id);thaliToday.back++;renderThaliCard();toast('Thali wapas ✅')}
 /* Fee payments the girls reported on WhatsApp ("Fee jama kar di"): already added to their account with a receipt; owner ticks them off after checking Paytm / cash */
 let waAsked=[];
 async function waPayFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;const {data,error}=await sb.from('fee_claims').select('id,student_id,name,status,created_at').eq('status','asked').gte('created_at',new Date(Date.now()-7*864e5).toISOString()).order('created_at',{ascending:false});if(error)return;waAsked=data||[];renderWaPayCard()}catch(e){}}
