@@ -925,7 +925,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 <section class="section" id="more"><div class="form"><h3>📥 Import Absent List (one time, old WhatsApp absents)</h3><div class="mini">Paste the list prepared for you. One line per absent: <b>Name | from | to | meals</b> (meals: Full, or Lunch,Dinner). You see a preview before anything is saved.</div><div class="actions" style="margin-top:8px"><button class="btn primary" onclick="openAbsImport()">📥 Import Absent List</button></div></div><div class="form"><h3>🔗 Student Portal — Student Views Own Statement, Requests Leave</h3><div class="mini">Each student gets a private link. She can see her due, bill and UPI pay button, and can send a leave request. Requests arrive on Home; when you press ✅ it is marked in Attendance automatically.<br><b>Pehli baar:</b> 1) Press "SQL Copy", open SQL Editor in Supabase, paste and Run. 2) Press "Start Portal" here. 3) Use "Send Links" to message everyone on WhatsApp.</div><div id="ptStatus" class="mini" style="margin:8px 0"></div><div class="actions"><button class="btn" onclick="copyPortalSql()">📋 SQL Copy</button><button class="btn primary" onclick="portalEnable()">▶ Start Portal</button><button class="btn" onclick="openPortalLinks()">📲 Send Links</button><button class="btn" onclick="portalFetchReqs().then(()=>toast('Requests checked'))">🔄 Requests Check</button><button class="btn" onclick="portalDisable()">⛔ Close</button></div></div>
 <div class="form"><h3>💾 Backup — Data Surakshit</h3><div class="mini">Every time you open the app, a backup file is saved automatically in the phone Downloads. If the cloud ever goes down or data is lost, everything can be restored from this file.</div><div id="bkStatus" class="mini" style="margin:8px 0"></div><label class="tag"><input type="checkbox" id="bkAuto" style="width:auto" onchange="toggleAutoBackup(this.checked)"> Keep daily auto backup on</label><div class="actions" style="margin-top:8px"><button class="btn primary" onclick="backup();renderBackupCard()">⬇ Take Backup Now</button><button class="btn" onclick="shareBackup()">📤 Send via WhatsApp / Drive</button></div><div class="field" style="margin-top:8px"><label>Restore from backup (old data will be replaced)</label><input type="file" accept=".json,application/json" onchange="restore(event)"></div></div>
-<div class="form"><h3>💳 UPI Settings</h3><div class="mini">Enter your UPI ID here and a "Pay directly" link will go with every statement, with the amount already filled in.</div><div class="row"><div class="field"><label>UPI ID</label><input id="upiId" placeholder="jaise shrijimess@oksbi"></div><div class="field"><label>Name (shown to the student)</label><input id="upiName" placeholder="Shri Ji Mess"></div></div><div class="actions"><button class="btn primary" onclick="saveUpiSettings()">Save</button></div></div><div class="form"><h3>⋯ Baaki Modules</h3><div class="mini">Daily tasks: Home, Students, Attendance, Payments. The ones below are needed only sometimes.</div><div class="actions" style="margin-top:10px"><button class="btn" onclick="go('menu')">🍽 Menu</button><button class="btn" onclick="go('shared')">🤝 Partners</button><button class="btn" onclick="go('purchase')">🛒 Purchase / Supplier</button><button class="btn" onclick="go('staff')">👷 Staff</button><button class="btn" onclick="go('assets')">🏷 Assets</button><button class="btn" onclick="go('cafe')">☕ Cafe</button><button class="btn" onclick="go('cash')">💵 Cash Closing</button></div></div></section>
+<div class="form"><h3>💳 UPI Settings</h3><div class="mini">Enter your UPI ID here and a "Pay directly" link will go with every statement, with the amount already filled in.</div><div class="row"><div class="field"><label>UPI ID</label><input id="upiId" placeholder="jaise shrijimess@oksbi"></div><div class="field"><label>Name (shown to the student)</label><input id="upiName" placeholder="Shri Ji Mess"></div><div class="field"><label>Payment number (Paytm / UPI)</label><input id="payNumber" inputmode="numeric" placeholder="jaise 9876543210"></div></div><div class="actions"><button class="btn primary" onclick="saveUpiSettings()">Save</button></div></div><div class="form"><h3>⋯ Baaki Modules</h3><div class="mini">Daily tasks: Home, Students, Attendance, Payments. The ones below are needed only sometimes.</div><div class="actions" style="margin-top:10px"><button class="btn" onclick="go('menu')">🍽 Menu</button><button class="btn" onclick="go('shared')">🤝 Partners</button><button class="btn" onclick="go('purchase')">🛒 Purchase / Supplier</button><button class="btn" onclick="go('staff')">👷 Staff</button><button class="btn" onclick="go('assets')">🏷 Assets</button><button class="btn" onclick="go('cafe')">☕ Cafe</button><button class="btn" onclick="go('cash')">💵 Cash Closing</button></div></div></section>
 <nav class="bottomNav">
 <button onclick="go('home')" data-n="home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>Home</button>
 <button onclick="go('students')" data-n="students"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Students</button>
@@ -3033,7 +3033,8 @@ let bsQ=[],bsI=0;
 let rmQ=[],rmI=0,rmSkipped=0;
 function remindText(s){
  const nm=String(s.name||'').trim().split(' ')[0];
- return `Namaste ${nm} ${s.gender==='M'?'Sir':"Ma'am"} 🙏\n\nAapki Shri Ji Mess ki fee due hai. Kripya apni suvidha anusaar jald se jald jama kar dijiye.\n\nAgar fee jama ho chuki hai, to bas *Fee jama kar di hai* likh kar reply kar dijiye. Hum aapke account mein update karke receipt bhej denge.\n\nDhanyavaad!\n— Shri Ji Mess & Mini Cafe`;
+ const u=upiCfg(),pay=(u.num||u.id)?`💳 ${u.num?'Paytm / UPI number: *'+u.num+'*':''}${u.num&&u.id?'\n':''}${u.id?'UPI ID: '+u.id:''}\n\n`:'';
+ return `Namaste ${nm} ${s.gender==='M'?'Sir':"Ma'am"} 🙏\n\nAapki Shri Ji Mess ki fee due hai. Kripya apni suvidha anusaar jald se jald jama kar dijiye.\n\n${pay}Agar fee jama ho chuki hai, to bas *Fee jama kar di hai* likh kar reply kar dijiye. Hum aapke account mein update karke receipt bhej denge.\n\nDhanyavaad!\n— Shri Ji Mess & Mini Cafe`;
 }
 // a new girl who has paid nothing at all yet (2+ days after joining): her fee does not show as overdue until the month ends
 function newUnpaid(s){return !!s.join&&s.join<=dAdd(todayStr(),-2)&&!db.payments.some(p=>p.studentId===s.id&&!p.voided&&Number(p.amount)>0)}
@@ -3175,12 +3176,12 @@ function renderDueTop(){renderWeek();
 const MORE_GRP=['menu','shared','purchase','staff','assets','cafe','cash'];
 
 /* ===== UPI link (Statement ke saath) ===== */
-function upiCfg(){db.meta=db.meta||{};return {id:String(db.meta.upiId||'').trim(),name:String(db.meta.upiName||'Shri Ji Mess').trim()||'Shri Ji Mess'}}
+function upiCfg(){db.meta=db.meta||{};return {id:String(db.meta.upiId||'').trim(),name:String(db.meta.upiName||'Shri Ji Mess').trim()||'Shri Ji Mess',num:String(db.meta.payNumber||'').replace(/\D/g,'').slice(-10)}}
 function payLink(s,amt){const u=upiCfg();if(!u.id||!(amt>0))return '';return location.origin+location.pathname+'?pay='+encodeURIComponent(u.id)+'&n='+encodeURIComponent(u.name)+'&a='+Math.round(amt)+'&s='+encodeURIComponent(s.name)}
-function renderUpiSettings(){const u=upiCfg();if($('upiId')&&document.activeElement!==$('upiId'))$('upiId').value=u.id;if($('upiName')&&document.activeElement!==$('upiName'))$('upiName').value=(db.meta&&db.meta.upiName)||''}
+function renderUpiSettings(){const u=upiCfg();if($('upiId')&&document.activeElement!==$('upiId'))$('upiId').value=u.id;if($('upiName')&&document.activeElement!==$('upiName'))$('upiName').value=(db.meta&&db.meta.upiName)||'';if($('payNumber')&&document.activeElement!==$('payNumber'))$('payNumber').value=u.num}
 function saveUpiSettings(){
  const id=$('upiId').value.trim();if(id&&!/^[\w.\-]{2,}@[A-Za-z]{2,}$/.test(id))return alert('UPI ID does not look right (e.g. name@oksbi).');
- db.meta=db.meta||{};db.meta.upiId=id;db.meta.upiName=$('upiName').value.trim();audit('UPDATE','UPI settings',id);save();toast('UPI saved ✅');
+ db.meta=db.meta||{};db.meta.upiId=id;db.meta.upiName=$('upiName').value.trim();if($('payNumber'))db.meta.payNumber=$('payNumber').value.replace(/\D/g,'').slice(-10);audit('UPDATE','UPI settings',id);save();toast('UPI saved ✅');
 }
 /* ===== UPI screenshot se payment bharna ===== */
 function parsePayShot(text){
@@ -3524,7 +3525,7 @@ async function patchFetch(){
   for(const p of data){
    const claim=async(to,note)=>{try{const r=await sb.from('app_patches').update({status:to,note:note||''}).eq('id',p.id).eq('status',p.status||'pending').select('id');return !!(r.data&&r.data.length)}catch(e){return false}};
    const o=p.op||{},s=db.students.find(x=>x.id===o.studentId);
-   if(!s&&o.type!=='addStudent'){await claim('failed','student not found');continue}
+   if(!s&&!['addStudent','setUpi'].includes(o.type)){await claim('failed','student not found');continue}
    if(o.type==='setMobile'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const s2=db.students.find(x=>x.id===o.studentId)||s;const old=s2.mobile||'';s2.mobile=String(o.mobile||'');if(o.batch!==undefined)s2.batch=String(o.batch);db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s2.name+': '+old+' → '+s2.mobile});done++;
@@ -3568,6 +3569,10 @@ async function patchFetch(){
     db.bills.forEach(x=>{if(x.studentId===s2.id&&!x.voided&&x.cycleStart&&x.cycleStart>last){x.voided=true;x.stale=true}});
     s2.active=false;s2.leftDate=last;try{reallocAdvance(s2.id)}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student left',details:s2.name+' '+last});done++;
+   } else if(o.type==='setUpi'){
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    db.meta=db.meta||{};if(o.upiId!==undefined)db.meta.upiId=String(o.upiId);if(o.upiName!==undefined)db.meta.upiName=String(o.upiName);if(o.payNumber!==undefined)db.meta.payNumber=String(o.payNumber);
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'UPI settings (fix)',details:(db.meta.upiId||'')+' '+(db.meta.payNumber||'')});done++;try{renderUpiSettings()}catch(e){}
    } else if(o.type==='setGender'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const s2=db.students.find(x=>x.id===o.studentId)||s;s2.gender=o.gender==='M'?'M':'F';
