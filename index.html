@@ -1069,8 +1069,18 @@ async function cloudFetch(){
 }
 
 let cloudAgain=false;
+// This device's sync marks: SYNC_AT = the cloud version it last uploaded or took; DIRTY = it has changes not yet uploaded.
+// On opening, a device whose copy is older than the cloud takes the cloud copy (so it never pushes old data over another phone's work).
+const SYNC_AT_KEY='messos_cloud_synced_at', DIRTY_KEY='messos_local_dirty';
+function markSynced(t){lastCloudUpdatedAt=t;try{localStorage.setItem(SYNC_AT_KEY,t)}catch(e){}}
+function mergeLocalExtras(mine){ // only what this device added and never uploaded: items whose id the cloud copy does not have
+ Object.keys(mine||{}).forEach(k=>{const a=mine[k],r=db[k];
+  if(Array.isArray(a)&&Array.isArray(r)){const ids=new Set(r.map(x=>x&&x.id));a.forEach(x=>{if(x&&x.id&&!ids.has(x.id))r.push(x)})}
+  else if(r===undefined)db[k]=a;});
+}
 async function cloudPut(){
   if(!currentUser)return;
+  try{localStorage.setItem(DIRTY_KEY,'1')}catch(e){}
   if(cloudSyncing){cloudAgain=true;return} // a save while another upload runs is sent right after it, never dropped
   cloudSyncing=true;
   try{
@@ -1082,7 +1092,8 @@ async function cloudPut(){
     const payload={user_id:currentUser.id,data:db,updated_at:new Date().toISOString()};
     const {error}=await sb.from(CLOUD_TABLE).upsert(payload,{onConflict:'user_id'});
     if(error) throw error;
-    lastCloudUpdatedAt=payload.updated_at;
+    markSynced(payload.updated_at);
+    if(!cloudAgain){try{localStorage.removeItem(DIRTY_KEY)}catch(e){}}
     setSyncStatus('● Cloud Synced');
     try{syncPortal()}catch(e){}
   }catch(e){ console.warn('Cloud write failed',e); setSyncStatus('● Cloud error'); }
@@ -1099,8 +1110,18 @@ async function cloudLoadFirst(){
       const localHasData=(local.students?.length||local.bills?.length||local.payments?.length||local.purchases?.length||local.expenses?.length||local.assets?.length||local.sharedCosts?.length);
       const remoteHasData=(remote.data.students?.length||remote.data.bills?.length||remote.data.payments?.length||remote.data.purchases?.length||remote.data.expenses?.length||remote.data.assets?.length||remote.data.sharedCosts?.length);
       if(!localHasData && remoteHasData){db=remote.data;localStorage.setItem(KEY,JSON.stringify(db));}
+      else if(remoteHasData){
+        // another phone/laptop saved after this device last synced: start from the cloud copy, never from this device's old copy
+        const seen=localStorage.getItem(SYNC_AT_KEY),dirty=localStorage.getItem(DIRTY_KEY)==='1';
+        if(!seen||new Date(remote.updated_at)>new Date(seen)){
+          try{const list=getSnapshots();list.unshift({id:Date.now(),time:new Date().toISOString(),reason:'Is device ka purana data (cloud se pehle)',data:{...local,audit:(local.audit||[]).slice(0,30)}});while(list.length>14)list.pop();localStorage.setItem(SNAP_KEY,JSON.stringify(list))}catch(e){}
+          db=remote.data;
+          if(dirty&&seen)mergeLocalExtras(local); // changes made here that never reached the cloud (e.g. no internet) are kept
+          localStorage.setItem(KEY,JSON.stringify(db));
+        }
+      }
     }
-    lastCloudUpdatedAt=remote.updated_at; setSyncStatus('● Cloud Ready');
+    markSynced(remote.updated_at); setSyncStatus('● Cloud Ready');
   }else setSyncStatus('● Cloud Empty');
 }
 
@@ -1109,8 +1130,9 @@ async function cloudPoll(){
   const remote=await cloudFetch();
   if(!remote?.data||!remote.updated_at||remote.updated_at===lastCloudUpdatedAt)return;
   if(lastCloudUpdatedAt && new Date(remote.updated_at)<=new Date(lastCloudUpdatedAt))return;
-  db=remote.data; localStorage.setItem(KEY,JSON.stringify(db)); lastCloudUpdatedAt=remote.updated_at;
-  renderAll(); setSyncStatus('● Cloud Updated');
+  const dirty=localStorage.getItem(DIRTY_KEY)==='1',mine=db; // this device still has changes the cloud has not got (upload failed): keep them
+  db=remote.data; if(dirty)mergeLocalExtras(mine); localStorage.setItem(KEY,JSON.stringify(db)); markSynced(remote.updated_at);
+  renderAll(); setSyncStatus('● Cloud Updated'); if(dirty)cloudPut();
 }
 
 const KEY='messos_control_v3';
