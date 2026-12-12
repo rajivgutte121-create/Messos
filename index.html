@@ -2851,6 +2851,21 @@ function renderProfitSplit(){
 }
 
 /* ===================== V2: Extras / Leave / Edit / Rate / Ageing / Report ===================== */
+// The meals of her plan in a month. A plan change (setPlan / WhatsApp plan request) keeps each older period on the meals it had;
+// the latest period always follows s.meals (so editing meals in the student form still works).
+function mealsFor(s,c){
+ const cur=(s.meals&&s.meals.length)?s.meals:FULL_MEALS,ch=(s.rateChanges||[]).filter(x=>Array.isArray(x.meals)&&x.meals.length).sort((a,b)=>a.from.localeCompare(b.from));
+ if(!ch.length)return cur;const i=ch.map(x=>x.from<=c.start).lastIndexOf(true);
+ return i<0||i===ch.length-1?cur:ch[i].meals;
+}
+// New rate (and meals) from a date. Earlier entries remember the meals they had, so older months' absent cuts never change.
+function stampPlan(s,from,rate,meals){
+ const oldMeals=[...((s.meals&&s.meals.length)?s.meals:FULL_MEALS)],ml=FULL_MEALS.filter(m=>(meals||[]).includes(m));
+ if(!s.rateChanges||!s.rateChanges.length)s.rateChanges=[{from:'0000-01-01',rate:Number(s.rate||0)}];
+ if(ml.length)s.rateChanges.forEach(x=>{if(x.from<from&&!(Array.isArray(x.meals)&&x.meals.length))x.meals=oldMeals});
+ s.rateChanges=s.rateChanges.filter(x=>x.from!==from);const e={from,rate};if(ml.length)e.meals=ml;s.rateChanges.push(e);
+ s.rate=rate;if(ml.length)s.meals=ml;
+}
 function rateFor(s,c){
  const ch=(s.rateChanges||[]).filter(x=>x.from<=c.start).sort((a,b)=>a.from.localeCompare(b.from));
  return ch.length?Number(ch[ch.length-1].rate):Number(s.rate||0);
@@ -3171,7 +3186,7 @@ function printMonthReport(){
 /* ---- Meal-wise Statement calculator ---- */
 function mealCutRates(){db.meta=db.meta||{};if(!db.meta.mcB&&db.meta.mcB!==0)db.meta.mcB=16;if(!db.meta.mcS&&db.meta.mcS!==0)db.meta.mcS=14;return {B:Number(db.meta.mcB),S:Number(db.meta.mcS)}}
 function mealCutCalc(s,c,from,to){
- const R=mealCutRates(),sm=(s.meals&&s.meals.length)?s.meals:FULL_MEALS;
+ const R=mealCutRates(),sm=mealsFor(s,c);
  const ym=c.start.slice(0,7).split('-').map(Number),dim=cycDim(c,ym);
  const perDay=rateFor(s,c)/dim;
  const hasB=sm.includes('Breakfast'),hasS=sm.includes('Snacks'),ld=['Lunch','Dinner'].filter(k=>sm.includes(k));
@@ -3611,8 +3626,7 @@ async function planNo(id){try{await sb.from('plan_requests').update({status:'rej
 function planApplyLocal(s,r){ // returns a short note of what changed
  const c=planCalc(s,r),from=String(r.from_date).slice(0,10),rate=Number(r.new_rate||0);
  const cyc=cycleList(s).find(x=>x.start<=from&&from<=x.end),oldRate=cyc?rateFor(s,cyc):Number(s.rate||0);
- s.meals=c.next.length?c.next:s.meals;
- if(rate>0){const base=Number(s.rate||0);if(!s.rateChanges||!s.rateChanges.length)s.rateChanges=[{from:'0000-01-01',rate:base}];s.rateChanges=s.rateChanges.filter(x=>x.from!==from);s.rateChanges.push({from,rate});s.rate=rate}
+ stampPlan(s,from,rate>0?rate:Number(s.rate||0),c.next); // older months keep their meals; no new rate given = same rate
  try{ensureCycleBills()}catch(e){}
  let note='';
  if(rate>0&&cyc&&cyc.start<from&&rate!==oldRate){const b=cycleBillOf(s.id,cyc);
@@ -3730,14 +3744,12 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const s2=db.students.find(x=>x.id===o.studentId)||s;s2.gender=o.gender==='M'?'M':'F';
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student ladki/ladka',details:s2.name+': '+(s2.gender==='M'?'Ladka (Sir)':'Ladki (Ma\'am)')});done++;
-   } else if(o.type==='setPlan'){
+   } else if(o.type==='setPlan'||o.type==='setPlanV2'){ // V2: same, sent only to app versions that keep older months on their old meals (older apps leave it waiting)
     // new rate (and meals) from a date, like Students → Change Rate: months starting on/after 'from' use the new rate
     const s2=db.students.find(x=>x.id===o.studentId)||s,from=String(o.from||''),rate=Number(o.rate||0);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!(rate>0)){await claim('failed','bad date/rate');continue}
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
-    const old=Number(s2.rate||0);if(!s2.rateChanges||!s2.rateChanges.length)s2.rateChanges=[{from:'0000-01-01',rate:old}];
-    s2.rateChanges=s2.rateChanges.filter(c=>c.from!==from);s2.rateChanges.push({from,rate});s2.rate=rate;
-    const ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));if(ml.length)s2.meals=FULL_MEALS.filter(m=>ml.includes(m));
+    const old=Number(s2.rate||0),ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));stampPlan(s2,from,rate,ml);
     try{ensureCycleBills()}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student plan',details:s2.name+': ₹'+old+' → ₹'+rate+' from '+from+(ml.length?' ('+s2.meals.join(', ')+')':'')});done++;
    } else if(o.type==='addStudent'){
