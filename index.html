@@ -617,6 +617,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 
 <section class="section active" id="home">
+<div class="form" id="planCard" style="border:2px solid #7b5ea7;display:none"></div>
 <div class="form" id="thaliCard" style="border:2px solid #3a7bd5;display:none"></div>
 <div class="form" id="waPayCard" style="border:2px solid #d4a017;display:none"></div>
 <div class="form" id="mealCard" style="border:2px solid #25a05a"><h3>🍽 Aaj kitni khayengi <span id="mealDate" class="mini"></span></h3><div class="mini">Absent wali ladkiyan hata kar. Naya absent aate hi ye apne aap badal jata hai.</div><div id="mealTiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:8px"></div><div id="mealOff"></div><div class="actions" style="margin-top:10px"><button class="btn primary" onclick="shareMealCount()">📤 WhatsApp par bhejo</button><button class="btn" id="mealDayBtn" onclick="mealDayOff=mealDayOff?0:1;renderMealCard()">Kal ka dekho</button></div></div>
@@ -1018,7 +1019,7 @@ async function startApp(user){
   try{autoSnapshotDaily()}catch(e){console.error(e)}
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
-  try{waFetch();patchFetch();feeDueSync();feeRemSync();waPayFetch();thaliFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();patchFetch();waPayFetch();thaliFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
+  try{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);feeDueSync();feeRemSync();waPayFetch();thaliFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);waPayFetch();thaliFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
   checkBackupReminder();
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
@@ -3575,6 +3576,60 @@ function renderThaliCard(){
   +(thaliRows.length?`<div class="mini">Ye thali abhi wapas nahi aayi. Ladki ke "Thali wapas rakh di" dabate hi yahan se hat jayegi.</div>`+thaliRows.map(r=>{const late=Date.now()-Date.parse(r.out_at)>2*3600e3;return `<div style="${row}"><span><b>${nm(r)}</b>${(r.qty||1)>1?' • '+r.qty+' thali':''} <span class="mini">${esc(r.meal||'')} • ${thaliClock(r.out_at)} se • <span class="${late?'bad':''}">${thaliAgo(r.out_at)}</span>${r.reminded_at?' • yaad dilaya':''}</span></span><button class="btn" onclick="thaliBack('${r.id}')">✔ Aa gayi</button></div>`}).join(''):'<div class="mini">✅ Saari thali wapas aa gayi.</div>');
 }
 async function thaliBack(id){try{await sb.from('thali_log').update({status:'back',back_at:new Date().toISOString(),back_by:'staff'}).eq('id',id).eq('status','out')}catch(e){}thaliRows=thaliRows.filter(r=>r.id!==id);thaliToday.back++;renderThaliCard();toast('Thali wapas ✅')}
+/* Plan change asked on WhatsApp ("aaj se breakfast chalu karna hai"): the owner says yes / no here.
+   Yes = from that day her meals change, the new monthly rate counts from her next month, and the days left in this month are added
+   (or taken off) on this month's bill. The bot then tells her on WhatsApp. Breakfast / Snacks = PLAN_STEP each. */
+const PLAN_STEP=200;let planReqs=[];
+function planCalc(s,r){
+ const cur=FULL_MEALS.filter(m=>((s.meals&&s.meals.length)?s.meals:FULL_MEALS).includes(m)),add=(r.add_meals||[]).filter(m=>!cur.includes(m)),rem=(r.remove_meals||[]).filter(m=>cur.includes(m));
+ const next=FULL_MEALS.filter(m=>(cur.includes(m)||add.includes(m))&&!rem.includes(m)),old=Number(s.rate||0),extraOnly=[...add,...rem].every(m=>m==='Breakfast'||m==='Snacks');
+ const sug=extraOnly&&next.some(m=>m==='Lunch'||m==='Dinner')?old+PLAN_STEP*(add.length-rem.length):(Number(r.new_rate)||'');
+ return {cur,add,rem,next,old,sug};
+}
+async function planFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;
+ const {data,error}=await sb.from('plan_requests').select('*').in('status',['pending','approved']).order('created_at',{ascending:true});if(error)return;
+ planReqs=data||[];await planApplyDue();renderPlanCard()}catch(e){console.warn('plan fetch',e)}}
+function renderPlanCard(){
+ const el=$('planCard');if(!el)return;const list=planReqs.filter(r=>r.status==='pending');
+ if(!list.length){el.style.display='none';el.innerHTML='';return}
+ const row='padding:8px 0;border-bottom:1px solid rgba(128,128,128,.2)';el.style.display='';
+ el.innerHTML=`<h3>📝 Plan badalne ki request</h3><div class="mini">Ladki ne WhatsApp par likha. Haan karte hi us din se plan badal jayega, is mahine ke bache din ka hisab bill mein jud jayega aur use WhatsApp par bata diya jayega.</div>`
+  +list.map(r=>{const s=db.students.find(x=>x.id===r.student_id);if(!s)return `<div style="${row}"><b>${esc(r.name||'?')}</b> <span class="mini">app mein nahi mili</span> <button class="btn" onclick="planNo('${r.id}')">✖ Hatao</button></div>`;
+   const c=planCalc(s,r),chg=[c.add.length?'+ '+c.add.join(' + '):'',c.rem.length?'− '+c.rem.join(' + '):''].filter(Boolean).join(', ')||'kuch nahi badalta';
+   return `<div style="${row}"><div><b>${esc(s.name)}</b> • ${fmtD(r.from_date)} se <b>${esc(chg)}</b></div><div class="mini">Abhi: ${esc(c.cur.join(', '))} (${money(c.old)}) → Naya: ${esc(c.next.join(', '))}</div><div class="mini" style="margin:2px 0">“${esc(r.raw||'')}”</div><div class="actions" style="margin-top:6px;align-items:center"><span class="mini">Naya rate ₹</span><input id="planRate_${r.id}" type="number" value="${esc(String(c.sug))}" style="width:90px"> <button class="btn primary" onclick="planYes('${r.id}')">✔ Haan, badlo</button> <button class="btn" onclick="planNo('${r.id}')">✖ Nahi</button></div></div>`}).join('');
+}
+async function planYes(id){
+ const r=planReqs.find(x=>x.id===id),s=r&&db.students.find(x=>x.id===r.student_id);if(!r||!s)return;
+ const rate=Number(($('planRate_'+id)||{}).value||0);if(!(rate>0))return alert('Naya rate bhariye.');
+ try{const {data,error}=await sb.from('plan_requests').update({status:'approved',new_rate:rate,updated_at:new Date().toISOString()}).eq('id',id).eq('status','pending').select('*');if(error||!data||!data.length)return toast('Update nahi hua, internet check karein','bad');r.status='approved';r.new_rate=rate}catch(e){return toast('Update nahi hua, internet check karein','bad')}
+ await planApplyDue();renderPlanCard();
+ if(r.status==='approved')toast(s.name+': '+fmtD(r.from_date)+' se plan badlega ✅');
+}
+async function planNo(id){try{await sb.from('plan_requests').update({status:'rejected',updated_at:new Date().toISOString()}).eq('id',id).eq('status','pending')}catch(e){}planReqs=planReqs.filter(x=>x.id!==id);renderPlanCard();toast('Request mana kar di')}
+function planApplyLocal(s,r){ // returns a short note of what changed
+ const c=planCalc(s,r),from=String(r.from_date).slice(0,10),rate=Number(r.new_rate||0);
+ const cyc=cycleList(s).find(x=>x.start<=from&&from<=x.end),oldRate=cyc?rateFor(s,cyc):Number(s.rate||0);
+ s.meals=c.next.length?c.next:s.meals;
+ if(rate>0){const base=Number(s.rate||0);if(!s.rateChanges||!s.rateChanges.length)s.rateChanges=[{from:'0000-01-01',rate:base}];s.rateChanges=s.rateChanges.filter(x=>x.from!==from);s.rateChanges.push({from,rate});s.rate=rate}
+ try{ensureCycleBills()}catch(e){}
+ let note='';
+ if(rate>0&&cyc&&cyc.start<from&&rate!==oldRate){const b=cycleBillOf(s.id,cyc);
+  if(b&&!isMonthLocked(b.month)){const days=dDiff(cyc.end,from)+1,len=dDiff(cyc.end,cyc.start)+1,diff=Math.round((rate-oldRate)*days/len),lab='Plan badla '+fmtD(from)+' se: '+[c.add.length?'+'+c.add.join('+'):'',c.rem.length?'−'+c.rem.join('−'):''].filter(Boolean).join(' ')+' ('+days+' din)';
+   if(diff>0)addBillItem(b.id,'extra',lab,diff);else if(diff<0)addBillItem(b.id,'discount',lab,-diff);if(diff){try{reallocAdvance(s.id)}catch(e){}note=(diff>0?'+':'−')+money(Math.abs(diff))+' is mahine'}}}
+ return {c,note};
+}
+async function planApplyDue(){
+ const t=todayStr();let changed=false;
+ for(const r of planReqs.filter(x=>x.status==='approved'&&String(x.from_date).slice(0,10)<=t)){
+  const s=db.students.find(x=>x.id===r.student_id);
+  try{const {data,error}=await sb.from('plan_requests').update({status:s?'applied':'rejected',note:s?'':'student not found',updated_at:new Date().toISOString()}).eq('id',r.id).eq('status','approved').select('id');if(error||!data||!data.length)continue}catch(e){continue}
+  r.status=s?'applied':'rejected';if(!s)continue;
+  if(!changed){pushUndo('Plan badla');changed=true}
+  const o=planApplyLocal(s,r);
+  db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student plan (WhatsApp)',details:s.name+': '+o.c.next.join(', ')+' ₹'+r.new_rate+' from '+String(r.from_date).slice(0,10)+(o.note?' • '+o.note:'')});
+ }
+ if(changed){save();renderAll(true)}
+}
 /* Fee payments the girls reported on WhatsApp ("Fee jama kar di"): already added to their account with a receipt; owner ticks them off after checking Paytm / cash */
 let waAsked=[];
 async function waPayFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;const {data,error}=await sb.from('fee_claims').select('id,student_id,name,status,created_at').eq('status','asked').gte('created_at',new Date(Date.now()-7*864e5).toISOString()).order('created_at',{ascending:false});if(error)return;waAsked=data||[];renderWaPayCard()}catch(e){}}
