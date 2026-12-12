@@ -1091,11 +1091,11 @@ function merge3(L,R,B){ // L = this device, R = other copy (cloud), B = last com
   if(Array.isArray(l)&&Array.isArray(r)&&l.every(x=>x&&x.id)&&r.every(x=>x&&x.id)){
    const bm=new Map((Array.isArray(b)?b:[]).filter(x=>x&&x.id).map(x=>[x.id,x])),rm=new Map(r.map(x=>[x.id,x])),lm=new Map(l.map(x=>[x.id,x])),res=[];
    l.forEach(x=>{const y=rm.get(x.id),z=bm.get(x.id);
-    if(y){res.push(z&&same(x,z)?y:x)}            // both have it: take cloud's if this device did not change it
+    if(y){res.push(z&&same(x,z)?y:(y.voided&&!x.voided&&!(z&&same(y,z)))?y:x)} // both have it: take cloud's if this device did not change it; a void made on the other phone always stays
     else if(!(z&&same(x,z)))res.push(x);          // cloud removed it: drop only if this device did not change it
    });
-   r.forEach(y=>{if(lm.has(y.id))return;const z=bm.get(y.id);if(z&&same(y,z))return;res.push(y)}); // this device removed it, or new on cloud
-   out[k]=res;
+   const add=[];r.forEach(y=>{if(lm.has(y.id))return;const z=bm.get(y.id);if(z&&same(y,z))return;add.push(y)}); // this device removed it, or new on cloud
+   out[k]=k==='audit'?[...add,...res]:[...res,...add]; // the other phone's new audit lines on top, so the 300-line limit never cuts them
   }else if(l&&r&&typeof l==='object'&&typeof r==='object'&&!Array.isArray(l)&&!Array.isArray(r)){
    const o={},bo=(b&&typeof b==='object'&&!Array.isArray(b))?b:{};new Set([...Object.keys(l),...Object.keys(r)]).forEach(j=>{const v=same(l[j],bo[j])?r[j]:l[j];if(v!==undefined)o[j]=v});out[k]=o;
   }else{const v=(l===undefined)?r:(same(l,b)?(r===undefined?l:r):l);if(v!==undefined)out[k]=v}
@@ -1103,7 +1103,9 @@ function merge3(L,R,B){ // L = this device, R = other copy (cloud), B = last com
  return out;
 }
 function mergeOld(L,R){const o={...L};Object.keys(R||{}).forEach(k=>{const a=R[k],l=o[k];
-  if(Array.isArray(a)&&Array.isArray(l)){const ids=new Set(l.map(x=>x&&x.id));o[k]=[...l,...a.filter(x=>x&&x.id&&!ids.has(x.id))]}
+  if(Array.isArray(a)&&Array.isArray(l)){const ids=new Set(l.map(x=>x&&x.id)),rm=new Map(a.filter(x=>x&&x.id).map(x=>[x.id,x])),add=a.filter(x=>x&&x.id&&!ids.has(x.id));
+   const mine=l.map(x=>{const y=x&&x.id?rm.get(x.id):null;return y&&y.voided&&!x.voided?y:x}); // no common copy to compare: a void from the other phone still stays
+   o[k]=k==='audit'?[...add,...mine]:[...mine,...add]}
   else if(a&&typeof a==='object'&&!Array.isArray(a)&&l&&typeof l==='object'&&!Array.isArray(l))o[k]={...a,...l};
   else if(l===undefined)o[k]=a;});return o}
 function mergeLocalExtras(mine){ // db holds the cloud copy; keep what this device changed and never uploaded
