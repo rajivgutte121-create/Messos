@@ -1311,7 +1311,7 @@ function toggleStudentActive(id){
 }
 function renderStudents(){
  const q=$('studentSearch').value.toLowerCase().trim();let arr=db.students.filter(s=>q.startsWith('batch:')?String(s.batch||'').trim().toLowerCase()===q.slice(6).trim():(s.name+' '+s.mobile+' '+s.batch).toLowerCase().includes(q));
- $('studentRows').innerHTML=arr.map(s=>{let b=balance(s.id);const noBill=billsFor(s.id).length===0;return `<tr><td><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${s.id}')">${esc(s.name)}</b>${s.active===false?' <span class="tag bad">Inactive</span>':''}<div class="mini">${esc(s.mobile)}</div></td><td>${esc(s.batch)}</td><td><input type="date" value="${esc(s.join||'')}" style="min-width:130px" onchange="setJoin('${s.id}',this.value)"></td><td>${s.plan}${s.days?' • '+s.days+' days':''}<div class="mini">${studentKind(s)==='ld'?'<b>Lunch+Dinner</b>':(s.meals||[]).map(m=>m[0]).join('+')}</div></td><td>${money(b.total)}${noBill?'<div class="mini" style="color:#e07a5f">Bill not created!</div>':''}</td><td>${money(b.paid)}</td><td class="bad">${money(b.due)}</td><td class="blue">${money(b.advance)}</td><td><button class="btn" onclick="ledger('${s.id}')">Ledger</button> <button class="btn" onclick="showStatement('${s.id}')">📄 Statement</button> <button class="btn" onclick="openCharge('${s.id}')">➕ Extra</button><button class="btn" onclick="openMealCalc('${s.id}')">🧮 Meal Calc</button> <button class="btn" onclick="openTillDate('${s.id}')">📅 Till-date Statement</button><button class="btn" onclick="openLeave('${s.id}')">🚪 Left</button> <button class="btn" onclick="editStudent('${s.id}')">Edit</button> <button class="btn" onclick="toggleStudentActive('${s.id}')">${s.active===false?'Activate':'Deactivate'}</button> <button class="btn" onclick="sendWhatsAppReminder('${s.id}')">📲</button> <button class="btn" onclick="deleteStudent('${s.id}')">🗑️ Delete</button></td></tr>`}).join('')||`<tr><td colspan="9">No students</td></tr>`;
+ $('studentRows').innerHTML=arr.map(s=>{let b=balance(s.id);const noBill=billsFor(s.id).length===0;return `<tr><td><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${s.id}')">${esc(s.name)}</b>${s.active===false?' <span class="tag bad">Inactive</span>':''}<div class="mini">${esc(s.mobile)}</div></td><td>${esc(s.batch)}</td><td><input type="date" value="${esc(s.join||'')}" style="min-width:130px" onchange="setJoin('${s.id}',this.value)">${monthChipHtml(s)}</td><td>${s.plan}${s.days?' • '+s.days+' days':''}<div class="mini">${studentKind(s)==='ld'?'<b>Lunch+Dinner</b>':(s.meals||[]).map(m=>m[0]).join('+')}</div></td><td>${money(b.total)}${noBill?'<div class="mini" style="color:#e07a5f">Bill not created!</div>':''}</td><td>${money(b.paid)}</td><td class="bad">${money(b.due)}</td><td class="blue">${money(b.advance)}</td><td><button class="btn" onclick="ledger('${s.id}')">Ledger</button> <button class="btn" onclick="showStatement('${s.id}')">📄 Statement</button> <button class="btn" onclick="openCharge('${s.id}')">➕ Extra</button><button class="btn" onclick="openMealCalc('${s.id}')">🧮 Meal Calc</button> <button class="btn" onclick="openTillDate('${s.id}')">📅 Till-date Statement</button><button class="btn" onclick="openLeave('${s.id}')">🚪 Left</button> <button class="btn" onclick="editStudent('${s.id}')">Edit</button> <button class="btn" onclick="toggleStudentActive('${s.id}')">${s.active===false?'Activate':'Deactivate'}</button> <button class="btn" onclick="sendWhatsAppReminder('${s.id}')">📲</button> <button class="btn" onclick="deleteStudent('${s.id}')">🗑️ Delete</button></td></tr>`}).join('')||`<tr><td colspan="9">No students</td></tr>`;
 }
 
 function setJoin(id,v){const s=db.students.find(x=>x.id===id);if(!s||!v)return;s.join=v;audit('Join date badli',s.name,v);renderAll()}
@@ -2724,6 +2724,49 @@ function billChipsHtml(sid){
   return `<div class="mini"><b>${mn}</b> ${b.cycleStart?fmtD(b.cycleStart)+'→'+fmtD(b.cycleEnd):b.month} • bill ${money(tot)} • <b class="${st[0]}">${st[1]} ${st[2]}</b></div>`;
  }).join('');
 }
+// "Bhaiya hamara mahina kis date ko poora hua?": each student's month dates, big and highlighted (profile card + chip in the student list)
+const DAY_SHORT=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON_SHORT=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtDay(ds){if(!ds)return '';const d=new Date(ds+'T00:00:00');return d.getDate()+' '+MON_SHORT[d.getMonth()]+' ('+DAY_SHORT[d.getDay()]+')'}
+function monthCycles(s){ // the app's own months for her; a girl who left: her bills as they were closed (last one ends on her last day)
+ if(s.active===false){const bl=billsFor(s.id).filter(b=>!b.voided&&b.cycleStart&&b.cycleEnd).sort((a,b)=>a.cycleStart.localeCompare(b.cycleStart)).map(b=>({start:b.cycleStart,end:b.cycleEnd,cut:!!(s.leftDate&&b.cycleEnd===s.leftDate)}));if(bl.length)return bl}
+ let cl=[];try{cl=cycleList(s)}catch(e){cl=[]}
+ if(s.active===false&&s.leftDate)cl=cl.filter(c=>c.start<=s.leftDate).map(c=>c.end>s.leftDate?{...c,end:s.leftDate,cut:true}:c);
+ return cl;
+}
+function monthNow(s){const cl=monthCycles(s),t=todayStr();return {cl,cur:cl.find(c=>c.start<=t&&c.end>=t)||null,last:[...cl].reverse().find(c=>c.end<t)||null}}
+function monthChipHtml(s){
+ if(!s.join)return '';const {cur,last}=monthNow(s),t=todayStr();
+ const chip=(txt)=>`<div style="display:inline-block;margin-top:5px;padding:3px 9px;border-radius:999px;background:#fff6d6;border:1px solid #e9b10a;color:#4a3800;font-size:11px;white-space:nowrap">${txt}</div>`;
+ if(s.join>t)return chip('📅 Shuru: <b>'+fmtD(s.join)+'</b>');
+ if(cur)return chip('📅 Mahina '+fmtD(cur.start)+' → <b>'+fmtD(cur.end)+'</b>');
+ return last?chip('📅 Aakhri mahina → <b>'+fmtD(last.end)+'</b>'):'';
+}
+function monthCardHtml(s){
+ if(!s.join)return '';
+ const {cl,cur,last}=monthNow(s),t=todayStr();
+ const box='margin:10px 0;padding:12px 14px;border-radius:16px;background:#fff6d6;border:2px solid #e9b10a;color:#3b2f00';
+ const big=(a,b)=>`<div style="font-size:19px;font-weight:900;margin:4px 0 2px;letter-spacing:-.2px">${fmtDay(a)} <span style="font-weight:600">→</span> ${fmtDay(b)}</div>`;
+ if(s.join>t)return `<div style="${box}"><div style="font-size:12px;font-weight:800">📅 MAHINA</div><div style="font-size:17px;margin-top:4px">Mess <b>${fmtDay(s.join)}</b> se shuru hoga</div></div>`;
+ if(!cl.length)return '';
+ let head='';
+ if(cur){
+  const day=dDiff(t,cur.start)+1,left=dDiff(cur.end,t),A=(()=>{try{return cycleAtt(s,cur)}catch(e){return null}})();
+  head=`<div style="font-size:12px;font-weight:800">📅 IS MAHINE KI DATE</div>${big(cur.start,cur.end)}`
+   +`<div style="font-size:13px">Aaj <b>${day}va din</b> • ${left>0?`mahina poora hone mein <b>${left} din</b> baaki`:'<b>aaj mahine ka aakhri din hai</b>'}${cur.ext?` • ${cur.ext} din absent ke karan badha`:''}</div>`
+   +(A&&A.skipped?`<div style="font-size:12px;margin-top:3px">Is mahine absent: ${A.skipped} meal${A.cutOn&&A.cut?` • kati ₹${Math.round(A.cut)}`:''}</div>`:'')
+   +(last?`<div style="font-size:13px;margin-top:6px">✅ Pichhla mahina <b>${fmtDay(last.end)}</b> ko poora hua (${fmtD(last.start)} → ${fmtD(last.end)})</div>`:`<div style="font-size:13px;margin-top:6px">⭐ Pehla mahina — join ${fmtDay(s.join)}</div>`)
+   +(s.active!==false&&!(Number(s.days)>0)?`<div style="font-size:13px;margin-top:2px">➡️ Agla mahina <b>${fmtDay(dAdd(cur.end,1))}</b> se (fee advance mein)</div>`:'');
+ } else if(last){
+  head=`<div style="font-size:12px;font-weight:800">📅 AAKHRI MAHINA</div>${big(last.start,last.end)}`
+   +(s.active===false&&s.leftDate?`<div style="font-size:13px">🚪 Mess chhoda: <b>${fmtDay(s.leftDate)}</b></div>`:`<div style="font-size:13px">Ye mahina <b>${fmtDay(last.end)}</b> ko poora hua</div>`);
+ }
+ const sameDay=s.active!==false&&new Set(cl.slice(1).map(c=>c.start.slice(8,10))).size===1&&cl.length>=2?cl[cl.length-1].start.slice(8,10):'';
+ const rows=cl.slice().reverse().map((c,i)=>{const n=cl.length-i,bl=cycleBillOf(s.id,c),tot=bl?Number(bl.finalAmount||bl.amount||0):0,al=bl?allocationsForBill(bl.id):0,lf=Math.max(0,tot-al);
+  const st=!bl?'':lf<=0.5?'<span class="ok">✅ paid</span>':al>0.5?'<span class="gold">🟡 ₹'+Math.round(lf)+' baaki</span>':'<span class="bad">❌ ₹'+Math.round(lf)+' baaki</span>';
+  const now=cur&&c.start===cur.start;
+  return `<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid #f0dc9a;${now?'font-weight:800':''}"><span>${n}. ${fmtDay(c.start)} → <b>${fmtDay(c.end)}</b>${now?' (abhi)':''}${c.cut?' (chhoda)':''}</span><span style="white-space:nowrap">${st}</span></div>`}).join('');
+ return `<div style="${box}">${head}${sameDay?`<div style="font-size:12px;margin-top:6px">🔁 Inka mahina har baar <b>${Number(sameDay)} tareekh</b> ko shuru hota hai</div>`:''}<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;font-weight:700">Saare mahine ki date (${cl.length})</summary><div style="font-size:12px;margin-top:4px">${rows}</div></details></div>`;
+}
 function psRowHtml(s,I,month){
  const chip={done:'<span class="tag ok">✅ Done</span>',part:'<span class="tag gold">🟡 Aadha</span>',due:'<span class="tag bad">❌ Due</span>'}[I.st];
  const mname=new Date(month+'-01T00:00:00').toLocaleString('en-IN',{month:'short'});
@@ -3229,14 +3272,15 @@ function applyMealCut(sid,bid,amt){
 /* ===== Student Hub: ek jagah se saara kaam ===== */
 function openStudent(sid){
  const s=db.students.find(x=>x.id===sid);if(!s)return;
- const b=balance(sid),od=overdueDue(sid),age=ageOf(sid),ci=cycleInfo(s),c=ci&&(ci.cur||ci.last),A=c?cycleAtt(s,c):null;
+ const b=balance(sid),od=overdueDue(sid),age=ageOf(sid);
  const B=(fn,l,cls)=>`<button class="btn ${cls||''}" onclick="${fn}">${l}</button>`;
  $('modalTitle').textContent=s.name+(s.batch?' • '+s.batch:'');
  $('modalBody').innerHTML=`<div class="mini">${esc(s.mobile||'no mobile')} • ${catName(s)} • ₹${s.rate}${s.active===false?' • <b class="bad">Left</b>':''}</div>
+ ${monthCardHtml(s)}
  <div class="grid" style="margin:8px 0"><div class="card"><div class="k">Total Due</div><div class="v bad">${money(b.due)}</div></div><div class="card"><div class="k">Overdue</div><div class="v bad">${money(od)}</div>${age?`<div class="mini">⏳ ${age} days</div>`:''}</div><div class="card"><div class="k">Advance</div><div class="v blue">${money(b.advance)}</div></div>${s.deposit>0?`<div class="card"><div class="k">Deposit</div><div class="v">${money(s.deposit)}</div></div>`:''}</div>
  ${feeKistHtml(sid)}
  <details style="margin-top:6px"><summary class="mini" style="cursor:pointer">📅 Har mahine ka bill (detail)</summary><div class="mini" style="padding:6px 8px;border-radius:8px;background:rgba(128,128,128,.10);margin-top:4px">${billChipsHtml(sid)}</div></details>
- ${(()=>{const H=payHabit(sid);return H.n>=2?`<div class="mini" style="margin-top:6px">⏱ Habit: ${H.avg>0?'usually '+H.avg+' days late':'pays on time or early'} (${H.n} payments)</div>`:''})()}${c&&A?`<div class="mini" style="margin-top:6px">Current month ${fmtD(c.start)} → ${fmtD(c.end)} • Absent ${A.skipped} meal${A.cutOn?` • Deduction ₹${Math.round(A.cut)}`:` • To be served ${A.left} meal${A.ext?` • ${A.ext} days badha`:''}`}</div>`:''}
+ ${(()=>{const H=payHabit(sid);return H.n>=2?`<div class="mini" style="margin-top:6px">⏱ Habit: ${H.avg>0?'usually '+H.avg+' days late':'pays on time or early'} (${H.n} payments)</div>`:''})()}
  <h4 style="margin:12px 0 4px">💰 Payments</h4><div class="actions">${B(`closeModal();payNow('${sid}')`,'💰 Receive Payment','primary')}${B(`openCharge('${sid}')`,'➕ Extra / Discount')}${s.portalToken?B(`portalSend('${sid}')`,'🔗 Send Student Link'):''}${B(`sendBillPdf('${sid}')`,'📄 Send PDF Bill','primary')}${B(`showStatement('${sid}')`,'📄 Statement (text)')}${B(`ledger('${sid}')`,'📒 Ledger')}</div>
  <h4 style="margin:12px 0 4px">📅 Attendance / Absent</h4><div class="actions">${B(`closeModal();$('abSearch').value='${esc(s.name).replace(/'/g,'')}';openAbsentBoard();renderAbsentBoard()`,'⚡ Mark Absent','primary')}${B(`openMealCalc('${sid}')`,'🧮 Meal Deduction Calculator')}${B(`closeModal();go('attendance');$('lvStudent').value='${sid}';$('lvStudent').scrollIntoView({behavior:'smooth',block:'center'})`,'🏖 Long leave')}</div>
  <h4 style="margin:12px 0 4px">⚙ More</h4><div class="actions">${B(`closeModal();go('students');editStudent('${sid}')`,'✏️ Edit (rate / join date)')}${s.active!==false?B(`openLeave('${sid}')`,'🚪 Left'):''}</div>`;
