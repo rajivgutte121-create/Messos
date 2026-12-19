@@ -3743,6 +3743,16 @@ async function patchFetch(){
     const rec=db.skips.find(x=>!x.voided&&x.studentId===o.studentId&&x.date===o.date);
     if(rec){rec.meals=(rec.meals||[]).filter(k=>!(o.meals||[]).includes(k));if(!rec.meals.length)rec.voided=true}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Absent fix',details:s.name+' '+o.date+' removed '+(o.meals||[]).join(',')});done++;
+   } else if(o.type==='billItem'){
+    // an extra charge / fine / discount on the bill of the month that has o.date in it (same as Bill → Extra charge / discount)
+    const s2=db.students.find(x=>x.id===o.studentId)||s,d=String(o.date||''),t=['extra','fine','discount'].includes(o.item)?o.item:'',amt=Number(o.amount||0);
+    if(!t||!(amt>0)||!/^\d{4}-\d{2}-\d{2}$/.test(d)){await claim('failed','bad item/amount/date');continue}
+    const bl=db.bills.find(x=>!x.voided&&x.studentId===s2.id&&String(x.cycleStart||'')<=d&&String(x.cycleEnd||x.dueDate||'')>=d);
+    if(!bl){await claim('failed','no bill for that date');continue}
+    if(isMonthLocked(bl.month)){await claim('failed','month locked');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    addBillItem(bl.id,t,String(o.label||t).slice(0,60),amt);try{reallocAdvance(s2.id)}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Bill item',details:s2.name+' '+(t==='discount'?'−':'+')+'₹'+amt+' '+String(o.label||t)});done++;
    } else if(o.type==='deleteStudent'){
     if(db.payments.some(x=>x.studentId===s.id&&!x.voided)){await claim('failed','has payments');continue}
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
