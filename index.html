@@ -618,6 +618,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 <section class="section active" id="home">
 <div class="form" id="planCard" style="border:2px solid #7b5ea7;display:none"></div>
+<div class="form" id="xtraCard" style="border:2px solid #c2185b;display:none"></div>
 <div class="form" id="thaliCard" style="border:2px solid #3a7bd5;display:none"></div>
 <div class="form" id="waPayCard" style="border:2px solid #d4a017;display:none"></div>
 <div class="form" id="mealCard" style="border:2px solid #25a05a"><h3>🍽 Aaj kitni khayengi <span id="mealDate" class="mini"></span></h3><div class="mini">Absent wali ladkiyan hata kar. Naya absent aate hi ye apne aap badal jata hai.</div><div id="mealTiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:8px"></div><div id="mealOff"></div><div class="actions" style="margin-top:10px"><button class="btn primary" onclick="shareMealCount()">📤 WhatsApp par bhejo</button><button class="btn" id="mealDayBtn" onclick="mealDayOff=mealDayOff?0:1;renderMealCard()">Kal ka dekho</button></div></div>
@@ -1019,7 +1020,7 @@ async function startApp(user){
   try{autoSnapshotDaily()}catch(e){console.error(e)}
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
-  try{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);feeDueSync();feeRemSync();waPayFetch();thaliFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);waPayFetch();thaliFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
+  try{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);feeDueSync();feeRemSync();waPayFetch();thaliFetch();xtraFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);waPayFetch();thaliFetch();xtraFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
   checkBackupReminder();
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
@@ -3690,6 +3691,32 @@ async function planApplyDue(){
  }
  if(changed){save();renderAll(true)}
 }
+/* Extra meals outside the plan ("2 din k snacks add kr lena" on WhatsApp): the owner says Haan with the amount -> it is added to her bill of this month; the bot tells her. Her plan does not change. */
+let xtraReqs=[];
+async function xtraFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;
+ const {data,error}=await sb.from('charge_requests').select('*').eq('status','pending').order('created_at',{ascending:true});if(error)return;
+ xtraReqs=data||[];renderXtraCard()}catch(e){console.warn('extra fetch',e)}}
+function xtraSug(r){const R=mealCutRates(),one=r.meal==='Breakfast'?R.B:r.meal==='Snacks'?R.S:Math.round((3800/30-R.B-R.S)/2);return Math.round((Number(r.rate)>0?Number(r.rate):one)*Number(r.qty||1))}
+function renderXtraCard(){
+ const el=$('xtraCard');if(!el)return;const list=xtraReqs;
+ if(!list.length){el.style.display='none';el.innerHTML='';return}
+ const row='padding:8px 0;border-bottom:1px solid rgba(128,128,128,.2)';el.style.display='';
+ el.innerHTML=`<h3>🍽 Extra khane ki request</h3><div class="mini">Plan ke bahar liya khana. Haan dabate hi ye amount is mahine ke bill mein jud jayega aur use WhatsApp par bata diya jayega. Plan nahi badlega.</div>`
+  +list.map(r=>{const s=db.students.find(x=>x.id===r.student_id);if(!s)return `<div style="${row}"><b>${esc(r.name||'?')}</b> <span class="mini">app mein nahi mili</span> <button class="btn" onclick="xtraNo('${r.id}')">✖ Hatao</button></div>`;
+   return `<div style="${row}"><div><b>${esc(s.name)}</b> • <b>${Number(r.qty||1)} x ${esc(r.meal)}</b> (plan ke bahar)</div><div class="mini">Plan: ${esc(((s.meals&&s.meals.length)?s.meals:FULL_MEALS).join(', '))} • ${fmtD(String(r.created_at||'').slice(0,10))}</div><div class="mini" style="margin:2px 0">“${esc(r.raw||'')}”</div><div class="actions" style="margin-top:6px;align-items:center"><span class="mini">Amount ₹</span><input id="xtraAmt_${r.id}" type="number" value="${xtraSug(r)}" style="width:90px"> <button class="btn primary" onclick="xtraYes('${r.id}')">✔ Haan, bill mein jodo</button> <button class="btn" onclick="xtraNo('${r.id}')">✖ Nahi</button></div></div>`}).join('');
+}
+async function xtraYes(id){
+ const r=xtraReqs.find(x=>x.id===id),s=r&&db.students.find(x=>x.id===r.student_id);if(!r||!s)return;
+ const amt=Math.round(Number(($('xtraAmt_'+id)||{}).value||0));if(!(amt>0))return alert('Amount bhariye.');
+ const d=todayStr(),bl=db.bills.find(x=>!x.voided&&x.studentId===s.id&&String(x.cycleStart||'')<=d&&String(x.cycleEnd||x.dueDate||'')>=d);
+ if(!bl)return alert('Is mahine ka bill nahi mila. Student ka bill check karein.');
+ if(isMonthLocked(bl.month))return alert('Ye mahina lock hai.');
+ try{const {data,error}=await sb.from('charge_requests').update({status:'applied',amount:amt,updated_at:new Date().toISOString()}).eq('id',id).eq('status','pending').select('id');if(error||!data||!data.length)return toast('Update nahi hua, internet check karein','bad')}catch(e){return toast('Update nahi hua, internet check karein','bad')}
+ pushUndo('Extra khana');addBillItem(bl.id,'extra','Extra: '+Number(r.qty||1)+' x '+r.meal+' (WhatsApp)',amt);try{reallocAdvance(s.id)}catch(e){}
+ audit('UPDATE','Bill item (WhatsApp extra)',s.name+' +₹'+amt+' '+Number(r.qty||1)+' x '+r.meal);
+ xtraReqs=xtraReqs.filter(x=>x.id!==id);save();renderAll(true);renderXtraCard();toast(s.name+': ₹'+amt+' bill mein jud gaya ✅');
+}
+async function xtraNo(id){try{await sb.from('charge_requests').update({status:'rejected',updated_at:new Date().toISOString()}).eq('id',id).eq('status','pending')}catch(e){}xtraReqs=xtraReqs.filter(x=>x.id!==id);renderXtraCard();toast('Request mana kar di')}
 /* Fee payments the girls reported on WhatsApp ("Fee jama kar di"): already added to their account with a receipt; owner ticks them off after checking Paytm / cash */
 let waAsked=[];
 async function waPayFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;const {data,error}=await sb.from('fee_claims').select('id,student_id,name,status,created_at').eq('status','asked').gte('created_at',new Date(Date.now()-7*864e5).toISOString()).order('created_at',{ascending:false});if(error)return;waAsked=data||[];renderWaPayCard()}catch(e){}}
