@@ -1012,8 +1012,9 @@ async function startApp(user){
   document.getElementById('authScreen').style.display='none';
   const ae=document.getElementById('accountEmail'); if(ae)ae.textContent=user.email||'';
   setSyncStatus('● Cloud Loading');
-  await cloudLoadFirst();
-  renderAll();
+  try{snapMigrate()}catch(e){console.error(e)}
+  try{await cloudLoadFirst()}catch(e){console.error('cloud load',e)}
+  try{renderAll()}catch(e){console.error('render',e)}
   try{applyRegisterOnce()}catch(e){console.error(e)}
   try{applyMobilesOnce()}catch(e){console.error(e)}
   try{applyMobileFixOnce()}catch(e){console.error(e)}
@@ -1021,7 +1022,7 @@ async function startApp(user){
   try{autoFileBackup()}catch(e){console.error(e)}
   try{portalFetchReqs();if(!window._ptT)window._ptT=setInterval(portalFetchReqs,60000)}catch(e){console.error(e)}
   try{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);feeDueSync();feeRemSync();waPayFetch();thaliFetch();xtraFetch();if(!window._waT)window._waT=setInterval(()=>{waFetch();Promise.resolve(patchFetch()).then(planFetch,planFetch);waPayFetch();thaliFetch();xtraFetch()},30000);if(!window._frT)window._frT=setInterval(feeRemSync,600000)}catch(e){console.error(e)}
-  checkBackupReminder();
+  try{checkBackupReminder()}catch(e){console.error(e)}
   await cloudPut();
   if(!window._cloudTimer) window._cloudTimer=setInterval(cloudPoll,5000);
 }
@@ -1063,6 +1064,12 @@ function checkBackupReminder(){
   }
 }
 
+// Only the cloud copy's time: a few bytes instead of the whole data (the poll ran every 5 s and downloaded ~0.6 MB each time)
+async function cloudStamp(){
+  if(!currentUser)return null;
+  try{const {data,error}=await sb.from(CLOUD_TABLE).select('updated_at').eq('user_id',currentUser.id).maybeSingle();if(error)throw error;return data?data.updated_at:null}
+  catch(e){return null}
+}
 async function cloudFetch(){
   if(!currentUser)return null;
   try{
@@ -1081,7 +1088,7 @@ const SYNC_AT_KEY='messos_cloud_synced_at', DIRTY_KEY='messos_local_dirty';
 // a record only this device changed keeps this device's version. Same record changed on both: this device wins (as before).
 const BASE_KEY='messos_cloud_base';let cloudBase=null;
 try{const b=localStorage.getItem(BASE_KEY);if(b)cloudBase=JSON.parse(b)}catch(e){cloudBase=null}
-function setBase(objOrStr){try{const str=typeof objOrStr==='string'?objOrStr:JSON.stringify(objOrStr);cloudBase=JSON.parse(str);try{localStorage.setItem(BASE_KEY,str)}catch(e){}}catch(e){}}
+function setBase(objOrStr){try{const str=typeof objOrStr==='string'?objOrStr:JSON.stringify(objOrStr);cloudBase=JSON.parse(str);if(!lsSet(BASE_KEY,str)){try{localStorage.removeItem(BASE_KEY)}catch(e){}}}catch(e){}}
 function markSynced(t,data){lastCloudUpdatedAt=t;try{localStorage.setItem(SYNC_AT_KEY,t)}catch(e){}if(data!==undefined)setBase(data)}
 function canon(v){if(Array.isArray(v))return '['+v.map(canon).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
 function same(a,b){return canon(a)===canon(b)}
@@ -1112,15 +1119,29 @@ function mergeOld(L,R){const o={...L};Object.keys(R||{}).forEach(k=>{const a=R[k
 function mergeLocalExtras(mine){ // db holds the cloud copy; keep what this device changed and never uploaded
  db=merge3(mine,db,cloudBase);
 }
-async function cloudPut(){
+// Many saves in a row (e.g. 10 WhatsApp absents) go up as ONE upload, 1.2 s after the last one (at most 4 s after the first);
+// the app going to the background sends it at once. Until it is sent the phone is marked dirty, so nothing is lost.
+let _cpT=null,_cpP=null,_cpR=null,_cpFirst=0;
+function cloudPutFire(){const r=_cpR;_cpP=null;_cpR=null;_cpT=null;_cpFirst=0;return cloudPutNow().then(r,r)}
+function cloudPut(){
+  if(!currentUser)return Promise.resolve();
+  try{localStorage.setItem(DIRTY_KEY,'1')}catch(e){}
+  if(!_cpP)_cpP=new Promise(res=>{_cpR=res});
+  const now=Date.now();if(!_cpFirst)_cpFirst=now;
+  clearTimeout(_cpT);_cpT=setTimeout(cloudPutFire,Math.max(0,Math.min(1200,_cpFirst+4000-now)));
+  return _cpP;
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_cpT){clearTimeout(_cpT);cloudPutFire()}});
+async function cloudPutNow(){
   if(!currentUser)return;
   try{localStorage.setItem(DIRTY_KEY,'1')}catch(e){}
   if(cloudSyncing){cloudAgain=true;return} // a save while another upload runs is sent right after it, never dropped
   cloudSyncing=true;
   try{
-    try{const rem=await cloudFetch();
+    try{const t=await cloudStamp(); // the whole cloud copy is downloaded only when another device saved in between
+      const rem=t&&lastCloudUpdatedAt&&new Date(t)>new Date(lastCloudUpdatedAt)?await cloudFetch():null;
       if(rem&&rem.data&&rem.updated_at&&lastCloudUpdatedAt&&new Date(rem.updated_at)>new Date(lastCloudUpdatedAt)){ // dusre device ne beech mein save kiya tha
-        mergeRemoteInto(rem.data);setBase(rem.data);localStorage.setItem(KEY,JSON.stringify(db));setTimeout(()=>{try{renderAll()}catch(e){}},50);
+        mergeRemoteInto(rem.data);setBase(rem.data);saveLocal();setTimeout(()=>{try{renderAll()}catch(e){}},50);
       }
     }catch(e){console.warn('merge check failed',e)}
     const sent=JSON.stringify(db),payload={user_id:currentUser.id,data:JSON.parse(sent),updated_at:new Date().toISOString()};
@@ -1131,27 +1152,27 @@ async function cloudPut(){
     setSyncStatus('● Cloud Synced');
     try{syncPortal()}catch(e){}
   }catch(e){ console.warn('Cloud write failed',e); setSyncStatus('● Cloud error'); }
-  finally{cloudSyncing=false;if(cloudAgain){cloudAgain=false;setTimeout(cloudPut,300)}}
+  finally{cloudSyncing=false;if(cloudAgain){cloudAgain=false;setTimeout(cloudPutNow,300)}}
 }
 
 async function cloudLoadFirst(){
   const remote=await cloudFetch();
   if(remote && remote.data && Object.keys(remote.data).length){
     const localRaw=localStorage.getItem(KEY);
-    if(!localRaw){ db=remote.data; localStorage.setItem(KEY,JSON.stringify(db)); }
+    if(!localRaw){ db=remote.data; saveLocal(); }
     else {
       const local=JSON.parse(localRaw);
       const localHasData=(local.students?.length||local.bills?.length||local.payments?.length||local.purchases?.length||local.expenses?.length||local.assets?.length||local.sharedCosts?.length);
       const remoteHasData=(remote.data.students?.length||remote.data.bills?.length||remote.data.payments?.length||remote.data.purchases?.length||remote.data.expenses?.length||remote.data.assets?.length||remote.data.sharedCosts?.length);
-      if(!localHasData && remoteHasData){db=remote.data;localStorage.setItem(KEY,JSON.stringify(db));}
+      if(!localHasData && remoteHasData){db=remote.data;saveLocal();}
       else if(remoteHasData){
         // another phone/laptop saved after this device last synced: start from the cloud copy, never from this device's old copy
         const seen=localStorage.getItem(SYNC_AT_KEY),dirty=localStorage.getItem(DIRTY_KEY)==='1';
         if(!seen||new Date(remote.updated_at)>new Date(seen)){
-          try{const list=getSnapshots();list.unshift({id:Date.now(),time:new Date().toISOString(),reason:'Is device ka purana data (cloud se pehle)',data:{...local,audit:(local.audit||[]).slice(0,30)}});while(list.length>14)list.pop();localStorage.setItem(SNAP_KEY,JSON.stringify(list))}catch(e){}
+          try{snapPut('Is device ka purana data (cloud se pehle)',{...local,audit:(local.audit||[]).slice(0,30)})}catch(e){}
           db=remote.data;
           if(dirty&&seen)mergeLocalExtras(local); // changes made here that never reached the cloud (e.g. no internet) are kept
-          localStorage.setItem(KEY,JSON.stringify(db));
+          saveLocal();
         }
       }
     }
@@ -1160,12 +1181,14 @@ async function cloudLoadFirst(){
 }
 
 async function cloudPoll(){
-  if(!currentUser||cloudSyncing)return;
+  if(!currentUser||cloudSyncing||_svT||_cpT||document.visibilityState==='hidden')return; // local changes waiting: their upload merges the cloud copy first
+  const t=await cloudStamp(); // only the time; the data is downloaded only when it changed
+  if(!t||t===lastCloudUpdatedAt||(lastCloudUpdatedAt&&new Date(t)<=new Date(lastCloudUpdatedAt)))return;
   const remote=await cloudFetch();
-  if(!remote?.data||!remote.updated_at||remote.updated_at===lastCloudUpdatedAt)return;
+  if(cloudSyncing||_svT||_cpT||!remote?.data||!remote.updated_at||remote.updated_at===lastCloudUpdatedAt)return;
   if(lastCloudUpdatedAt && new Date(remote.updated_at)<=new Date(lastCloudUpdatedAt))return;
   const dirty=localStorage.getItem(DIRTY_KEY)==='1',mine=db; // this device still has changes the cloud has not got (upload failed): keep them
-  db=remote.data; if(dirty)mergeLocalExtras(mine); localStorage.setItem(KEY,JSON.stringify(db)); markSynced(remote.updated_at,remote.data);
+  db=remote.data; if(dirty)mergeLocalExtras(mine); saveLocal(); markSynced(remote.updated_at,remote.data);
   renderAll(); setSyncStatus('● Cloud Updated'); if(dirty)cloudPut();
 }
 
@@ -1183,14 +1206,31 @@ let editingStudentId=null;
 let billRows=[{item:'',qty:'',unit:'',rate:''}];
 let cafeRows=[{itemId:'',qty:''}];
 const $=id=>document.getElementById(id);
-const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:0});
+const _inrFmt=new Intl.NumberFormat('en-IN',{maximumFractionDigits:0}); // one formatter (toLocaleString made a new one for every amount on screen)
+const money=n=>'₹'+_inrFmt.format(Number(n||0));
 function todayStr(){const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 $('payDate').value=todayStr();$('cDate').value=todayStr();$('sJoin').value=todayStr();
 $('billMonth').value=todayStr().slice(0,7);$('stmtMonth').value=todayStr().slice(0,7);if($('shDate'))$('shDate').value=todayStr();
 $('billDueDate').value=todayStr();if($('assetMoveDate'))$('assetMoveDate').value=todayStr();if($('profitMonth'))$('profitMonth').value=todayStr().slice(0,7);if($('pDate'))$('pDate').value=todayStr();if($('eDate'))$('eDate').value=todayStr();if($('skDate'))$('skDate').value=todayStr();renderSkipMealChecks();if($('kbDate'))$('kbDate').value=todayStr();renderBillRows();if($('cafeSaleDate'))$('cafeSaleDate').value=todayStr();if($('cafeReportMonth'))$('cafeReportMonth').value=todayStr().slice(0,7);renderCafeItemRows();renderCafeSaleRows();if($('stfJoin'))$('stfJoin').value=todayStr();if($('spDate'))$('spDate').value=todayStr();if($('staffMonth'))$('staffMonth').value=todayStr().slice(0,7);if($('supPayDate'))$('supPayDate').value=todayStr();if($('erpReportMonth'))$('erpReportMonth').value=todayStr().slice(0,7);if($('lockMonthInput'))$('lockMonthInput').value=todayStr().slice(0,7);
 
-function save(){localStorage.setItem(KEY,JSON.stringify(db)); cloudPut(); try{feeDueSync()}catch(e){}}
-function audit(action,entity,details){db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action,entity,details});db.audit=db.audit.slice(0,300);save();}
+/* Phone storage is small (about 5 MB). A full storage must never stop the app: the cloud keeps the real copy. */
+let _lsWarned=false;
+function lsSet(k,v){
+ try{localStorage.setItem(k,v);return true}catch(e){}
+ try{snapTrim(1,1)}catch(e){} try{localStorage.setItem(k,v);return true}catch(e){}   // room: old safety copies first
+ try{snapTrim(0,0);localStorage.removeItem(SNAP_KEY)}catch(e){} try{localStorage.setItem(k,v);return true}catch(e){}
+ if(k!==BASE_KEY){try{localStorage.removeItem(BASE_KEY)}catch(e){} try{localStorage.setItem(k,v);return true}catch(e){}}
+ if(!_lsWarned){_lsWarned=true;setTimeout(()=>{try{toast('Phone ki storage bhari hai — data cloud par save ho raha hai.','warn')}catch(e){}},500)}
+ return false;
+}
+// this phone's copy of the data; if it cannot be written the old copy is removed (an old copy must never come back after a restart)
+function saveLocal(){const ok=lsSet(KEY,JSON.stringify(db));if(!ok){try{localStorage.removeItem(KEY)}catch(e){}}return ok}
+let _svT=null;
+function save(){clearTimeout(_svT);_svT=null;saveLocal(); cloudPut(); try{feeDueSync()}catch(e){}}
+// an audit line is saved with the next save, or 0.4 s later at the latest (it used to write the whole data to the phone every time)
+function saveSoon(){try{localStorage.setItem(DIRTY_KEY,'1')}catch(e){}if(!_svT)_svT=setTimeout(save,400)}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_svT)save()});
+function audit(action,entity,details){db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action,entity,details});db.audit=db.audit.slice(0,300);saveSoon();}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function go(id){document.querySelectorAll('.section').forEach(x=>x.classList.remove('active'));$(id).classList.add('active');document.querySelectorAll('.bottomNav button').forEach(x=>x.classList.toggle('active',x.dataset.n===(MORE_GRP.includes(id)?'more':id)));renderAll();window.scrollTo({top:0,behavior:'smooth'})}
 
@@ -1402,7 +1442,37 @@ function renderSkipMealChecks(){
  $('skMeals').innerHTML=list.map(m=>`<label class="tag"><input type="checkbox" value="${m}" style="width:auto"> ${m}</label>`).join('') || '<p class="mini">Please select a student first.</p>';
 }
 
-const SNAP_KEY='messos_v4_snapshots';
+const SNAP_KEY='messos_v4_snapshots'; // old: up to 14 full copies in one key - this filled the phone storage; moved once to the keys below
+const SNAP_IDX='messos_snap_idx',SNAP_PRE='messos_snap_',SNAP_BUDGET=1800000;
+function snapIdx(){try{return JSON.parse(localStorage.getItem(SNAP_IDX)||'[]')}catch(e){return[]}}
+function snapIdxSave(l){try{localStorage.setItem(SNAP_IDX,JSON.stringify(l))}catch(e){}}
+function snapIsUndo(x){return String(x&&x.reason||'').startsWith('↩ ')}
+function snapTrim(maxUndo=2,maxOther=2){ // newest first; the newest copy is always kept if it fits the limits
+ let u=0,o=0,tot=0;const keep=[];
+ snapIdx().forEach(x=>{const ok=(snapIsUndo(x)?++u<=maxUndo:++o<=maxOther)&&(!keep.length||tot+(x.size||0)<=SNAP_BUDGET);
+  if(ok){keep.push(x);tot+=(x.size||0)}else{try{localStorage.removeItem(SNAP_PRE+x.id)}catch(e){}}});
+ snapIdxSave(keep);
+}
+function snapDrop(id){try{localStorage.removeItem(SNAP_PRE+id)}catch(e){}snapIdxSave(snapIdx().filter(x=>String(x.id)!==String(id)))}
+function snapData(id){try{return JSON.parse(localStorage.getItem(SNAP_PRE+id)||'null')}catch(e){return null}}
+function snapPut(reason,data,time,id){
+ const str=JSON.stringify(data);id=id||Date.now();
+ const idx=snapIdx().filter(x=>String(x.id)!==String(id));idx.unshift({id,time:time||new Date().toISOString(),reason,size:str.length});
+ snapIdxSave(idx);snapTrim();
+ try{localStorage.setItem(SNAP_PRE+id,str);return true}catch(e){}
+ snapTrim(snapIsUndo({reason})?1:0,snapIsUndo({reason})?0:1); // full: keep only this copy's kind, newest one
+ try{localStorage.setItem(SNAP_PRE+id,str);return true}catch(e){snapDrop(id);return false}
+}
+let _snapMoved=false;
+function snapMigrate(){ // once per phone: the old single key held up to 14 full copies (~5 MB); keep the newest backup and undo copy
+ if(_snapMoved)return;_snapMoved=true;
+ let raw=null;try{raw=localStorage.getItem(SNAP_KEY)}catch(e){} if(raw===null)return;
+ let list=[];try{list=JSON.parse(raw)||[]}catch(e){list=[]}
+ try{localStorage.removeItem(SNAP_KEY)}catch(e){}
+ const keep=[list.find(x=>!snapIsUndo(x)),list.find(x=>snapIsUndo(x))].filter(Boolean).sort((a,b)=>Number(a.id)-Number(b.id));
+ keep.forEach(x=>{try{snapPut(x.reason,x.data,x.time,x.id)}catch(e){}});
+}
+try{snapMigrate()}catch(e){}
 
 function toast(msg,type=''){
   const stack=$('toastStack'); if(!stack){console.log(msg);return;}
@@ -1440,28 +1510,26 @@ function renderPeriodLocks(){
 function lostText(old){try{const ids=new Set((old.payments||[]).map(p=>p.id)),lost=(db.payments||[]).filter(p=>!p.voided&&!ids.has(p.id)),sk=new Set((old.skips||[]).map(x=>x.id)),lostSk=(db.skips||[]).filter(x=>!x.voided&&!sk.has(x.id));
  if(!lost.length&&!lostSk.length)return '';const nm=id=>(db.students.find(s=>s.id===id)||{}).name||'?';
  return `\n\n⚠ Ye entries MIT jayengi:\n${lost.slice(0,6).map(p=>'• '+nm(p.studentId)+' '+money(p.amount)+' ('+p.date+')').join('\n')}${lost.length>6?'\n…aur '+(lost.length-6)+' payment':''}${lostSk.length?'\n• '+lostSk.length+' absent record':''}`}catch(e){return ''}}
-function getSnapshots(){
-  try{return JSON.parse(localStorage.getItem(SNAP_KEY)||'[]')}catch(e){return[]}
+function getSnapshots(){ // the list only; a copy's data is read when it is needed (restore / download / undo)
+  return snapIdx().map(x=>({...x,get data(){return snapData(x.id)}}));
 }
 function makeSnapshot(reason='Manual snapshot',announce=true){
-  const list=getSnapshots();
-  list.unshift({id:Date.now(),time:new Date().toISOString(),reason,data:{...db,audit:(db.audit||[]).slice(0,30)}});
-  while(list.length>14)list.pop();
-  try{
-    localStorage.setItem(SNAP_KEY,JSON.stringify(list));
-    renderSnapshots(); if(announce) toast('Safety snapshot created.');
-  }catch(e){ if(announce) toast('Snapshot not saved — browser storage may be full.','bad'); }
+  let ok=false;try{ok=snapPut(reason,{...db,audit:(db.audit||[]).slice(0,30)})}catch(e){ok=false}
+  try{renderSnapshots()}catch(e){}
+  if(announce) toast(ok?'Safety snapshot created.':'Snapshot not saved — browser storage may be full.',ok?'':'bad');
 }
 function restoreSnapshot(id){
   const snap=getSnapshots().find(x=>String(x.id)===String(id)); if(!snap)return;
-  if(!confirm(`Restore snapshot? Current data will be replaced.\n${new Date(snap.time).toLocaleString('en-IN')}${lostText(snap.data)}`))return;
+  const sdata=snap.data; if(!sdata)return toast('Ye safety copy ab phone mein nahi hai.','bad');
+  if(!confirm(`Restore snapshot? Current data will be replaced.\n${new Date(snap.time).toLocaleString('en-IN')}${lostText(sdata)}`))return;
   makeSnapshot('Before snapshot restore',false);
-  const keepAudit=db.audit||[];db=JSON.parse(JSON.stringify(snap.data));db.audit=[{id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'RESTORE',entity:'Snapshot restore',details:snap.time},...keepAudit].slice(0,300);
+  const keepAudit=db.audit||[];db=JSON.parse(JSON.stringify(sdata));db.audit=[{id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'RESTORE',entity:'Snapshot restore',details:snap.time},...keepAudit].slice(0,300);
   normalizeDbV4();save();renderAll();toast('Snapshot restored.');
 }
 function downloadSnapshot(id){
   const snap=getSnapshots().find(x=>String(x.id)===String(id)); if(!snap)return;
-  const blob=new Blob([JSON.stringify(snap.data,null,2)],{type:'application/json'});
+  const sdata=snap.data; if(!sdata)return toast('Ye safety copy ab phone mein nahi hai.','bad');
+  const blob=new Blob([JSON.stringify(sdata,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`messos-snapshot-${new Date(snap.time).toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(a.href);
 }
 function renderSnapshots(){
@@ -1710,7 +1778,7 @@ function agTap(sid,d){
  const nx=cycle[(idx+1)%cycle.length];
  agSetState(s,d,nx);
  const btn=document.querySelector(`[data-ag="${sid}|${d}"]`);if(btn){btn.textContent=agCellHtml(nx,s);btn.style.cssText=agCellStyle(nx)}
- localStorage.setItem(KEY,JSON.stringify(db));
+ saveLocal();
  clearTimeout(agTimer);agTimer=setTimeout(()=>{save();const w=$('agWrap'),t=w.scrollTop,l=w.scrollLeft;renderAll();const w2=$('agWrap');if(w2){w2.scrollTop=t;w2.scrollLeft=l}},1500);
  agRowTotal(sid);
 }
@@ -2466,7 +2534,7 @@ function ensureCycleBills(){
    });
    if(reallocAdvance(s.id))changed++;
   });
-  if(changed){localStorage.setItem(KEY,JSON.stringify(db));cloudPut();}
+  if(changed){saveLocal();cloudPut();}
  }finally{_ensuring=false}
  return changed;
 }
@@ -2591,14 +2659,14 @@ function receiptWA(pid){
 }
 /* ===== Undo + auto backup ===== */
 function pushUndo(label){try{makeSnapshot('↩ '+label,false)}catch(e){}}
-function undoList(){return getSnapshots().filter(x=>String(x.reason).startsWith('↩ '))}
+function undoList(){return getSnapshots().filter(x=>snapIsUndo(x))}
 function undoLast(){
  const list=getSnapshots(),i=list.findIndex(x=>String(x.reason).startsWith('↩ '));
  if(i<0)return toast('Nothing to undo right now.','bad');
- const snap=list[i];
- if(!confirm(`Undo?\nData from before "${snap.reason.slice(2)}" will be restored.\n(${new Date(snap.time).toLocaleString('en-IN')})\n\nEntries made after that will not be in this data.${lostText(snap.data)}`))return;
- list.splice(i,1);try{localStorage.setItem(SNAP_KEY,JSON.stringify(list))}catch(e){}
- const keepAudit=db.audit||[];db=JSON.parse(JSON.stringify(snap.data));db.audit=[{id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UNDO',entity:'Undo',details:snap.reason.slice(2)},...keepAudit].slice(0,300);normalizeDbV4();save();renderAll();toast('Undo done ✅');
+ const snap=list[i],sdata=snap.data;if(!sdata){snapDrop(snap.id);return toast('Undo copy phone mein nahi mili.','bad')}
+ if(!confirm(`Undo?\nData from before "${snap.reason.slice(2)}" will be restored.\n(${new Date(snap.time).toLocaleString('en-IN')})\n\nEntries made after that will not be in this data.${lostText(sdata)}`))return;
+ snapDrop(snap.id);
+ const keepAudit=db.audit||[];db=JSON.parse(JSON.stringify(sdata));db.audit=[{id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UNDO',entity:'Undo',details:snap.reason.slice(2)},...keepAudit].slice(0,300);normalizeDbV4();save();renderAll();toast('Undo done ✅');
 }
 function autoSnapshotDaily(){
  db.meta=db.meta||{};const t=todayStr();if(db.meta.lastAutoSnap===t)return;
@@ -3394,7 +3462,7 @@ function toggleAutoBackup(on){try{localStorage.setItem('autoFileOff',on?'0':'1')
 function renderBackupCard(){
  const el=$('bkStatus');if(!el)return;
  const last=localStorage.getItem('lastBackupDate'),days=last?Math.floor((new Date(todayStr())-new Date(last))/86400000):null,snaps=getSnapshots();
- el.innerHTML=`Last file backup: <b class="${days===null||days>2?'bad':'ok'}">${last?(days===0?'today':days+' days ago ('+fmtD(last)+')'):'never'}</b><br>In-app safety copy: ${snaps.length} (one daily, automatic, up to 14) • Students: ${db.students.length} • Bills: ${db.bills.length} • Payments: ${db.payments.length}`;
+ el.innerHTML=`Last file backup: <b class="${days===null||days>2?'bad':'ok'}">${last?(days===0?'today':days+' days ago ('+fmtD(last)+')'):'never'}</b><br>In-app safety copy: ${snaps.length} (daily + last undo, phone mein jagah bachane ke liye kam) • Students: ${db.students.length} • Bills: ${db.bills.length} • Payments: ${db.payments.length}`;
  if($('bkAuto'))$('bkAuto').checked=localStorage.getItem('autoFileOff')!=='1';
 }
 
@@ -3689,7 +3757,7 @@ async function planApplyDue(){
   const o=planApplyLocal(s,r);
   db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student plan (WhatsApp)',details:s.name+': '+o.c.next.join(', ')+' ₹'+r.new_rate+' from '+String(r.from_date).slice(0,10)+(o.note?' • '+o.note:'')});
  }
- if(changed){save();renderAll(true)}
+ if(changed){save();renderAll()}
 }
 /* Extra meals outside the plan ("2 din k snacks add kr lena" on WhatsApp): the owner says Haan with the amount -> it is added to her bill of this month; the bot tells her. Her plan does not change. */
 let xtraReqs=[];
@@ -3714,7 +3782,7 @@ async function xtraYes(id){
  try{const {data,error}=await sb.from('charge_requests').update({status:'applied',amount:amt,updated_at:new Date().toISOString()}).eq('id',id).eq('status','pending').select('id');if(error||!data||!data.length)return toast('Update nahi hua, internet check karein','bad')}catch(e){return toast('Update nahi hua, internet check karein','bad')}
  pushUndo('Extra khana');addBillItem(bl.id,'extra','Extra: '+Number(r.qty||1)+' x '+r.meal+' (WhatsApp)',amt);try{reallocAdvance(s.id)}catch(e){}
  audit('UPDATE','Bill item (WhatsApp extra)',s.name+' +₹'+amt+' '+Number(r.qty||1)+' x '+r.meal);
- xtraReqs=xtraReqs.filter(x=>x.id!==id);save();renderAll(true);renderXtraCard();toast(s.name+': ₹'+amt+' bill mein jud gaya ✅');
+ xtraReqs=xtraReqs.filter(x=>x.id!==id);save();renderAll();renderXtraCard();toast(s.name+': ₹'+amt+' bill mein jud gaya ✅');
 }
 async function xtraNo(id){try{await sb.from('charge_requests').update({status:'rejected',updated_at:new Date().toISOString()}).eq('id',id).eq('status','pending')}catch(e){}xtraReqs=xtraReqs.filter(x=>x.id!==id);renderXtraCard();toast('Request mana kar di')}
 /* Fee payments the girls reported on WhatsApp ("Fee jama kar di"): already added to their account with a receipt; owner ticks them off after checking Paytm / cash */
@@ -3738,7 +3806,7 @@ async function waAskDone(id){try{await sb.from('fee_claims').update({status:'don
 async function feeRemSync(){
  try{const since=dAdd(todayStr(),-7);const {data,error}=await sb.from('fee_reminders').select('student_id,created_at').eq('status',200).gte('created_at',since);if(error||!data)return;
   let ch=false;data.forEach(r=>{const s=db.students.find(x=>x.id===r.student_id);if(!s)return;const d=new Date(new Date(r.created_at).getTime()+5.5*3600e3).toISOString().slice(0,10);if(!s.lastRemind||s.lastRemind<d){s.lastRemind=d;s.remindCount=(s.remindCount||0)+1;ch=true}});
-  if(ch)localStorage.setItem(KEY,JSON.stringify(db)),cloudPut();
+  if(ch){saveLocal();cloudPut();}
  }catch(e){}
 }
 /* Remote fixes (app_patches): small corrections prepared by the assistant (mobile numbers, wrong absent meals, duplicate student). Applied once, with undo + audit. */
@@ -3862,8 +3930,8 @@ async function patchFetch(){
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student meals',details:s2.name+': '+old+' → '+s2.meals.join(',')});done++;
    } // unknown op: left waiting for a newer app version (never marked failed)
   }
-  if(done){db.audit=db.audit.slice(0,300);save();renderAll(true);toast(done+' fixes applied ✅');done=0}
- }catch(e){console.error(e);if(done){try{db.audit=db.audit.slice(0,300);save();renderAll(true)}catch(_){}}}finally{_ptBusy=false}
+  if(done){db.audit=db.audit.slice(0,300);save();renderAll();toast(done+' fixes applied ✅');done=0}
+ }catch(e){console.error(e);if(done){try{db.audit=db.audit.slice(0,300);save();renderAll()}catch(_){}}}finally{_ptBusy=false}
 }
 async function waFetch(){
  if(!currentUser||_waBusy)return;_waBusy=true;
@@ -3885,7 +3953,7 @@ async function waFetch(){
     waRemove(db.students.find(x=>x.id===r.student_id)||s,rg);audit('DELETE','Absent (WhatsApp cancel)',s.name);toast(s.name+' cancelled her absent ↩️');
    }
   }
-  if(changed){save();renderAll(true)}else renderWaReqs();
+  if(changed){save();renderAll()}else renderWaReqs();
   if(applied)toast('💬 WhatsApp: '+applied+' absent updated ('+names.slice(0,3).join(', ')+(names.length>3?'…':'')+') ✅');
  }catch(e){console.warn('wa fetch',e)}
  finally{_waBusy=false}
@@ -3902,7 +3970,7 @@ async function waApprove(id){
  {const cd=r.created_at?new Date(r.created_at):new Date(),sent=new Date(cd.getTime()-cd.getTimezoneOffset()*60000).toISOString().slice(0,10),late=[];(r.ranges||[]).forEach(x=>{const ms=x.meals||[];let d=x.from;for(let i=0;i<400&&d&&d<=x.to;i++){if(d<sent)late.push(d);d=dAdd(d,1)}});
   if(late.length&&!confirm(`${s.name}: ${[...new Set(late)].length} din message aane se PEHLE ke hain (${[...new Set(late)].slice(0,4).join(', ')}${late.length>4?'…':''}).\nRule: beete din ka absent nahi katta.\n\nAgar ladki ne us din time par bataya tha (purani chat), to OK. Warna Cancel karke Dismiss karein.`))return;}
  if(!(await waClaim(id,'review','applied')))return toast('Could not update — check internet.','bad');
- pushUndo('WhatsApp absent: '+s.name);const o=waApply(s,r.ranges||[],id);audit('CREATE','Absent (WhatsApp, approved)',s.name);save();waReview=waReview.filter(x=>x.id!==id);renderAll(true);toast(`${s.name}: ${o.n} days applied${o.lk?' ('+o.lk+' locked)':''} ✅`);
+ pushUndo('WhatsApp absent: '+s.name);const o=waApply(s,r.ranges||[],id);audit('CREATE','Absent (WhatsApp, approved)',s.name);save();waReview=waReview.filter(x=>x.id!==id);renderAll();toast(`${s.name}: ${o.n} days applied${o.lk?' ('+o.lk+' locked)':''} ✅`);
 }
 async function waReject(id){if(await waClaim(id,'review','rejected')){waReview=waReview.filter(x=>x.id!==id);renderWaReqs();toast('Dismissed.')}}
 
@@ -3933,7 +4001,7 @@ function openAbsImport(txt){
 function absImpApply(){
  if(!absImp.length)return;pushUndo('Absent list import');let n=0,lk=0;
  absImp.forEach(r=>{const s=db.students.find(x=>x.id===r.sid);if(!s)return;const o=waApply(s,[{from:r.from,to:r.to,meals:r.meals}],'imp');n+=o.n;lk+=o.lk;audit('CREATE','Absent (import)',s.name+' '+r.from+'→'+r.to)});
- save();closeModal();absImp=[];renderAll(true);toast(`Imported: ${n} absent days${lk?' ('+lk+' days in locked months skipped)':''} ✅`);
+ save();closeModal();absImp=[];renderAll();toast(`Imported: ${n} absent days${lk?' ('+lk+' days in locked months skipped)':''} ✅`);
 }
 async function portalSetStatus(id,st){try{const {error}=await sb.from('skip_requests').update({status:st}).eq('id',id);if(error)throw error;return true}catch(e){toast('Could not update the status in the cloud. Please check your internet.','bad');return false}}
 async function portalApprove(id){
@@ -4146,12 +4214,15 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-04.7';
+const APP_BUILD='2026-12-20.1';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
  try{const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(),m=t.match(/const APP_BUILD='([^']+)'/);
-  if(m&&m[1]!==APP_BUILD){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}location.reload()}}catch(e){}finally{_updChecking=false}
+  if(m&&m[1]!==APP_BUILD){ // new version: first send this phone's unsent changes (an absent applied just before the reload was lost once)
+   try{if(_svT)save();saveLocal()}catch(e){}
+   try{if(_cpT){clearTimeout(_cpT);await cloudPutFire()}for(let i=0;i<40&&cloudSyncing;i++)await new Promise(r=>setTimeout(r,250))}catch(e){}
+   location.reload()}}catch(e){}finally{_updChecking=false}
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkAppUpdate()});
 setInterval(()=>{if(document.visibilityState==='visible'&&!document.querySelector('#modal.show'))checkAppUpdate()},15*60000);
