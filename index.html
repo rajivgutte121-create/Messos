@@ -4373,9 +4373,9 @@ details.pp-old[open] .more{display:none}
    +(x.due>0&&x.upi?`<a class="pp-pay" href="upi://pay?pa=${encodeURIComponent(x.upi.id)}&pn=${encodeURIComponent(x.upi.name||'Shri Ji Mess')}&am=${pay}&cu=INR&tn=${encodeURIComponent('Mess fee '+x.n)}">💳 ${rs(pay)} pay kijiye (UPI)</a>`:'')+`</div>`);
   // short summary, like the PDF
   const li=[];
-  if(x.join&&ref)li.push(`Aapne <b>${dd(x.join)}</b> ko mess shuru kiya. Aapka month har baar <b>${D(ref.s).getDate()} tareekh</b> se agle month ki <b>${D(ref.e).getDate()} tareekh</b> tak chalta hai.`);
+  if(ref)li.push(`Aapka month har baar <b>${D(ref.s).getDate()} tareekh</b> se agle month ki <b>${D(ref.e).getDate()} tareekh</b> tak chalta hai.${x.join?' (Mess shuru kiya: '+dd(x.join)+' '+D(x.join).getFullYear()+')':''}`);
   const line=(c,word)=>{const n=c.abs.length,ex=(c.it||[]).filter(i=>i.t!=='discount'),dc=(c.it||[]).filter(i=>i.t==='discount');
-   const calc=c.bill!==null?` Bill: ${rs(c.base)}${c.cut?' − '+rs(c.cut)+' absent':''}${ex.map(i=>' + '+rs(i.a)+' '+H(i.l)).join('')}${dc.map(i=>' − '+rs(i.a)+' '+H(i.l)).join('')} = <b>${rs(c.bill)}</b>.`:'';
+   const calc=c.bill===null?'':(!c.cut&&!(c.it||[]).length?` Bill: <b>${rs(c.bill)}</b>.`:` Bill: ${rs(c.base)}${c.cut?' − '+rs(c.cut)+' absent':''}${ex.map(i=>' + '+rs(i.a)+' '+H(i.l)).join('')}${dc.map(i=>' − '+rs(i.a)+' '+H(i.l)).join('')} = <b>${rs(c.bill)}</b>.`);
    if(!c.co)return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?n+' din absent'+(c.ext?', iski jagah month '+c.ext+' din aage badhaya gaya':''):'koi absent nahi'}.${calc}`;
    return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?'<b>'+n+' din</b> absent, uska <b>'+rs(c.cut)+'</b> kata.':'koi absent nahi ✅.'}${calc}${c.done?(c.left>0?' Abhi <b>'+rs(c.left)+' baki</b>.':' Poora paid ✅'):''}`};
   if(last)li.push(line(last,'Pichhla month'));
