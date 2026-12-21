@@ -3599,17 +3599,24 @@ let portalReqs=[];
 function portalOn(){return !!(db.meta&&db.meta.portal)}
 function portalToken(){const a=new Uint8Array(18);crypto.getRandomValues(a);return [...a].map(x=>'abcdefghijkmnpqrstuvwxyz23456789'[x%32]).join('')}
 function portalLink(s){return s.portalToken?location.origin+location.pathname+'?me='+s.portalToken:''}
-function portalAbs(s,c,sm){ // this month's absent days: {d:'2026-12-19', m:['Snacks','Dinner']}
+function portalCycle(s,c){ // one month of her account, with the same numbers as her bill
+ const sm=mealsFor(s,c),X=mealCutCalc(s,c,c.start,c.end),bl=cycleBillOf(s.id,c),co=cutOn(s,c),r2=n=>Math.round(Number(n||0)*100)/100;
+ const mr={};X.list.forEach(r=>{mr[r.k]=r2(r.rate)});
  const by={};db.skips.forEach(x=>{if(x.voided||x.studentId!==s.id||x.date<c.start||x.date>c.end)return;(by[x.date]=by[x.date]||new Set());(x.meals||[]).forEach(m=>{if(sm.includes(m))by[x.date].add(m)})});
- return Object.keys(by).sort().map(d=>({d,m:FULL_MEALS.filter(m=>by[d].has(m))})).filter(x=>x.m.length);
+ const abs=Object.keys(by).sort().map(d=>{const m=FULL_MEALS.filter(k=>by[d].has(k));return {d,m,a:co?Math.round(m.reduce((t,k)=>t+(X.list.find(r=>r.k===k)||{rate:0}).rate,0)*1e4)/1e4:0}}).filter(x=>x.m.length); // exact per day (3 x 126.6667 = 380.00, not 380.01)
+ const fin=bl?Math.round(Number(bl.finalAmount||bl.amount||0)):null,paid=bl?Math.round(allocationsForBill(bl.id)):0;
+ return {s:c.start,e:c.end,done:!!c.done,ext:c.ext||0,len:dDiff(c.end,c.start)+1,dim:X.dim,rate:Math.round(rateFor(s,c)),pd:r2(X.perDay),pl:FULL_MEALS.filter(k=>sm.includes(k)),mr,co,abs,
+  tot:Math.round(X.total),cr:r2(X.credit),cut:co?(bl&&bl.mealCut!==undefined?Math.round(bl.mealCut):mealCutAmount(s,c)):0,
+  base:bl&&bl.base!==undefined?Math.round(bl.base):Math.round(cycleAmount(s,c)),
+  it:(bl&&bl.items||[]).map(x=>({t:x.type,l:x.label,a:Math.round(Number(x.amount||0))})),bill:fin,paid,left:fin===null?null:Math.max(0,fin-paid)};
 }
 function portalData(s){
- const sm=(s.meals&&s.meals.length)?s.meals:FULL_MEALS,b=balance(s.id),u=upiCfg(),bl=billsFor(s.id).filter(x=>x.cycleStart).sort((a,c)=>a.cycleStart.localeCompare(c.cycleStart)).slice(-4);
- const ci=cycleInfo(s),c=ci&&(ci.cur||ci.last),A=c?cycleAtt(s,c):null;
- return {n:s.name,b:s.batch||'',due:Math.round(b.due),od:Math.round(overdueDue(s.id)),adv:Math.round(b.advance),upi:u.id?{id:u.id,name:u.name}:null,
-  bills:bl.map(x=>({l:billLabel(x),t:Math.round(Number(x.finalAmount||x.amount||0)),p:Math.round(allocationsForBill(x.id)),i:billItemsText(x)})),
-  cur:c?{s:c.start,e:c.end,skip:A?A.skipped:0,left:A?A.left:0,cut:A&&A.cutOn?Math.round(A.cut):0}:null,
-  pl:FULL_MEALS.filter(m=>sm.includes(m)),r:Math.round(Number(s.rate||0)),abs:c?portalAbs(s,c,sm):[],at:new Date().toISOString()};
+ const sm=(s.meals&&s.meals.length)?s.meals:FULL_MEALS,b=balance(s.id),u=upiCfg();
+ const cy=cycleList(s).slice(-3).reverse().map(c=>portalCycle(s,c));
+ const pays=db.payments.filter(p=>!p.voided&&p.studentId===s.id).sort((a,c)=>String(c.date).localeCompare(String(a.date))).slice(0,6).map(p=>({d:p.date,a:Math.round(Number(p.amount||0)),m:p.mode||'',r:p.receipt||''}));
+ return {v:2,n:s.name,b:s.batch||'',join:s.join||'',due:Math.round(b.due),od:Math.round(overdueDue(s.id)),adv:Math.round(b.advance),
+  upi:u.id?{id:u.id,name:u.name}:{id:'paytm.s3kssqe@pty',name:'Shri Ji Mess',num:'8435051520'},
+  pl:FULL_MEALS.filter(m=>sm.includes(m)),r:Math.round(Number(s.rate||0)),cy,pays,at:new Date().toISOString()};
 }
 async function syncPortal(force){
  if(!currentUser||!portalOn())return;
@@ -3802,7 +3809,7 @@ function renderProfCard(){
  const row='padding:8px 0;border-bottom:1px solid rgba(128,128,128,.2)';el.style.display='';
  el.innerHTML=`<h3>🔗 Hisab link ki request</h3><div class="mini">Student ne WhatsApp par apna hisab / absent / profile maanga hai. Haan dabate hi uska private page ban jayega aur 5 minute ke andar link WhatsApp par chala jayega. Us page par sirf usi ka hisab dikhega (due, is month ke absent, kata paisa, bills) aur wahan se chhutti bhi maang sakti hai.</div>`
   +list.map(r=>{const s=db.students.find(x=>x.id===r.student_id);if(!s)return `<div style="${row}"><b>${esc(r.name||'?')}</b> <span class="mini">app mein nahi mili</span> <button class="btn" onclick="profNo('${r.id}')">✖ Hatao</button></div>`;
-   let info='';try{const d=portalData(s);info='Due: '+money(d.due)+(d.cur?' • Is month: '+fmtD(d.cur.s)+'–'+fmtD(d.cur.e)+', absent din: '+(d.abs||[]).length:'')}catch(e){}
+   let info='';try{const d=portalData(s),c=(d.cy||[]).find(x=>!x.done)||(d.cy||[])[0];info='Due: '+money(d.due)+(c?' • Is month: '+fmtD(c.s)+'–'+fmtD(c.e)+', absent din: '+c.abs.length+(c.cut?', kata '+money(c.cut):''):'')}catch(e){}
    return `<div style="${row}"><div><b>${esc(s.name)}</b> <span class="mini">${esc(s.batch||'')} • ${fmtD(String(r.created_at||'').slice(0,10))}${s.portalToken?' • pehle bhi link bana tha':''}</span></div><div class="mini">${esc(info)}</div><div class="mini" style="margin:2px 0">“${esc(r.raw||'')}”</div><div class="actions" style="margin-top:6px"><button class="btn primary" onclick="profYes('${r.id}')">✔ Haan, link bhejo</button> <button class="btn" onclick="profNo('${r.id}')">✖ Nahi</button></div></div>`}).join('');
 }
 async function profYes(id){
@@ -4245,7 +4252,7 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-21.1';
+const APP_BUILD='2026-12-21.2';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
@@ -4274,52 +4281,147 @@ if('serviceWorker' in navigator){
  mk('UPI ID: '+pa,'opacity:.8;font-size:14px');mk('If the button does not open, pay to the UPI ID above via GPay / PhonePe, ₹'+a+' please send.','opacity:.6;font-size:12px;max-width:300px');
  document.body.appendChild(d);}catch(e){}
 })();
-/* ===== Student ka apna page (?me=TOKEN) ===== */
+/* ===== Student ka apna page (?me=TOKEN): PDF jaisa saaf hisaab — har absent ka din, khana aur kitna kata ===== */
 (function(){
  let tk;try{tk=new URLSearchParams(location.search).get('me')}catch(e){}
  if(!tk||tk.length<10)return;
- const d=document.createElement('div');d.id='portalPage';
- d.style.cssText='position:fixed;inset:0;z-index:99999;background:#0e1017;color:#fff;overflow:auto;font-family:sans-serif;padding:18px';
- const box=document.createElement('div');box.style.cssText='max-width:520px;margin:0 auto';d.appendChild(box);document.body.appendChild(d);
- const E=(t,css,p)=>{const e=document.createElement('div');e.textContent=t;e.style.cssText=css||'';(p||box).appendChild(e);return e};
- const money=n=>'₹'+Number(n||0).toLocaleString('en-IN');
- const fd=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';
- E('Shri Ji Mess — aapka hisab','font-size:13px;opacity:.7');const hs=E('Hisab load ho raha hai…','font-size:22px;font-weight:700;margin:4px 0 12px');
+ try{document.title='Mera hisaab — Shri Ji Mess'}catch(e){}
+ const css=document.createElement('style');css.textContent=`
+#portalPage{position:fixed;inset:0;z-index:99999;overflow:auto;background:#f5f1e8;color:#1f2a24;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;-webkit-font-smoothing:antialiased;line-height:1.45}
+#portalPage *{box-sizing:border-box}
+.pp-wrap{max-width:560px;margin:0 auto;padding-bottom:36px}
+.pp-hero{background:radial-gradient(120% 140% at 100% 0%,#1d6b50 0%,#0e4634 45%,#09301f 100%);color:#fff;padding:26px 22px 70px;border-radius:0 0 28px 28px;position:relative;overflow:hidden}
+.pp-hero:after{content:"";position:absolute;right:-60px;top:-60px;width:180px;height:180px;border-radius:50%;border:1px solid rgba(233,196,106,.25)}
+.pp-brand{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#e9c46a;font-weight:700}
+.pp-name{font-family:Georgia,"Times New Roman",serif;font-size:30px;margin:10px 0 2px;font-weight:700;letter-spacing:.2px}
+.pp-meta{font-size:13.5px;color:rgba(255,255,255,.82)}
+.pp-pill{display:inline-block;margin-top:12px;padding:6px 12px;border-radius:999px;background:rgba(233,196,106,.14);border:1px solid rgba(233,196,106,.55);color:#f5df9f;font-size:12.5px;font-weight:600}
+.pp-main{padding:0 14px;margin-top:-48px;position:relative}
+.pp-card{background:#fff;border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 10px 30px rgba(12,48,33,.08),0 1px 2px rgba(12,48,33,.06)}
+.pp-lbl{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:#6b7a72;font-weight:700}
+.pp-amt{font-size:38px;font-weight:800;margin:4px 0 4px;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.pp-amt.due{color:#b3261e}.pp-amt.ok{color:#0f7a4d}
+.pp-small{font-size:13px;color:#4b5a52}
+.pp-pay{display:block;text-align:center;margin-top:14px;padding:14px;border-radius:13px;background:linear-gradient(180deg,#edcd77,#d3a43a);color:#1c1606;font-weight:800;text-decoration:none;font-size:15.5px;box-shadow:0 4px 12px rgba(211,164,58,.35)}
+.pp-h{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:700;color:#0e4634;margin:24px 6px 10px;display:flex;align-items:center;gap:8px}
+.pp-h .n{white-space:nowrap;flex:0 0 auto;font-family:-apple-system,Roboto,sans-serif;font-size:11px;font-weight:800;color:#0e4634;background:#e9c46a;border-radius:999px;padding:3px 8px;letter-spacing:.04em}
+.pp-sum{background:#fffaf0;border:1.5px solid #e9c46a;border-radius:18px;padding:14px 16px;margin-bottom:14px}
+.pp-sum ol{margin:4px 0 0;padding-left:20px}.pp-sum li{margin:8px 0;font-size:14.5px}
+.pp-sum b,.pp-card b{color:#0e4634}
+body.pp-on>*:not(#portalPage){display:none!important}
+#portalPage table.pp-t{width:100%;min-width:0!important;border-collapse:separate;border-spacing:0;font-size:14px;margin-top:8px}
+#portalPage .pp-t th{background:#0e4634!important;color:#fff!important;font-weight:700!important;text-align:left;padding:9px 10px;font-size:11.5px!important;letter-spacing:.04em;text-transform:none;border-bottom:0!important}
+#portalPage .pp-t th:first-child{border-radius:10px 0 0 0}#portalPage .pp-t th:last-child{border-radius:0 10px 0 0;text-align:right}
+#portalPage .pp-t td{padding:9px 10px;border-bottom:1px solid #eef0ec!important;vertical-align:top;color:#1f2a24}
+.pp-t td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+#portalPage .pp-t tr.tot td{font-weight:800;background:#eef5f1;border-bottom:0!important;color:#0e4634}
+#portalPage .pp-t tr.cr td{color:#0f7a4d;background:#f3faf5}
+.pp-t .wd{color:#8a958f;font-size:12px;font-weight:400}
+.pp-t .fut{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;color:#1d4f91;background:#e8f1fd;border-radius:6px;padding:1px 6px}
+.pp-mtop{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.pp-mttl{font-weight:800;font-size:16.5px;color:#0e4634}
+.pp-rng{font-size:13px;color:#6b7a72;margin-top:1px}
+.pp-tag{font-size:11.5px;font-weight:800;padding:5px 10px;border-radius:999px;white-space:nowrap}
+.pp-tag.run{background:#e8f1fd;color:#1d4f91}.pp-tag.paid{background:#e3f4ea;color:#0f7a4d}.pp-tag.due{background:#fde8e6;color:#b3261e}
+.pp-calc{margin:14px 0 4px;background:#fafbf9;border:1px solid #e6ebe7;border-radius:14px;padding:8px 12px}
+.pp-calc .r{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:14px}
+.pp-calc .r span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.pp-calc .r.minus span:last-child{color:#0f7a4d}.pp-calc .r.plus span:last-child{color:#9a5b00}
+.pp-calc .r.t{border-top:1.5px solid #dfe5e0;margin-top:4px;padding-top:9px;font-weight:800;color:#0e4634}
+.pp-calc .r.left span:last-child{color:#b3261e}.pp-calc .r.clear span:last-child{color:#0f7a4d}
+.pp-sub{font-weight:800;font-size:14px;margin:16px 0 2px;color:#24332b}
+.pp-note{font-size:12.5px;color:#6b7a72;margin-top:8px}
+.pp-empty{padding:12px;border-radius:12px;background:#f3faf5;color:#0f7a4d;font-weight:600;font-size:14px;margin-top:8px}
+.pp-rule{background:#fdf0ee;border:1.5px solid #eab0a9;color:#5c1a14;border-radius:16px;padding:12px 14px;font-size:14px;margin-bottom:14px}
+details.pp-old{background:#fff;border-radius:18px;margin-bottom:14px;box-shadow:0 10px 30px rgba(12,48,33,.08),0 1px 2px rgba(12,48,33,.06)}
+details.pp-old summary{list-style:none;cursor:pointer;padding:16px}
+details.pp-old summary::-webkit-details-marker{display:none}
+details.pp-old .in{padding:0 16px 16px}
+details.pp-old .more{font-size:12px;color:#1d4f91;font-weight:700;margin-top:6px}
+details.pp-old[open] .more{display:none}
+.pp-pr{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eef0ec;font-size:14px}
+.pp-pr:last-child{border-bottom:0}.pp-pr .a{font-weight:800;color:#0e4634;font-variant-numeric:tabular-nums}.pp-pr .m{font-size:12px;color:#8a958f}
+.pp-form label{display:block;font-size:12px;color:#6b7a72;margin:12px 0 4px;font-weight:600}
+.pp-form input,.pp-form select{width:100%;padding:12px;border:1px solid #d8dfd9;border-radius:11px;font-size:16px;background:#fbfcfb;color:#1f2a24}
+.pp-btn{margin-top:16px;width:100%;padding:14px;border:0;border-radius:13px;background:#0e4634;color:#fff;font-weight:800;font-size:16px}
+.pp-btn:disabled{opacity:.6}
+.pp-msg{margin-top:10px;font-size:14px;font-weight:600}
+.pp-foot{text-align:center;font-size:12px;color:#8a958f;margin-top:22px}
+.pp-load{padding:90px 20px;text-align:center;color:#4b5a52;font-size:15px}`;
+ document.head.appendChild(css);
+ const d=document.createElement('div');d.id='portalPage';document.body.appendChild(d);document.body.classList.add('pp-on');
+ const H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+ const D=x=>new Date(String(x).slice(0,10)+'T00:00:00'),dd=x=>{const t=D(x);return t.getDate()+' '+MN[t.getMonth()]},ddw=x=>{const t=D(x);return t.getDate()+' '+MN[t.getMonth()]+' <span class="wd">'+DN[t.getDay()]+'</span>'};
+ const rs=(n,dec)=>{const v=Math.round(Number(n||0)*100)/100;return '₹'+(dec&&!Number.isInteger(v)?v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}):Math.round(v).toLocaleString('en-IN'))};
+ const today=new Date(Date.now()+5.5*3600e3).toISOString().slice(0,10);
+ const plan=pl=>(pl||[]).length>=4?'Full (Breakfast + Lunch + Snacks + Dinner)':(pl||[]).join(' + ');
+ const meals=(m,pl)=>(pl&&m.length>=pl.length?'<b>Poora din</b>':m.join(', '));
+ const nx=v=>{const t=new Date(v+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+1);return t.toISOString().slice(0,10)};
+ // days in a row with the same meals off are shown as one line ("1 Nov – 22 Nov, 22 din"), each single day on its own line
+ const groups=abs=>{const g=[];abs.forEach(a=>{const l=g[g.length-1],k=a.m.join();if(l&&l.k===k&&nx(l.to)===a.d){l.to=a.d;l.n++;l.a+=a.a}else g.push({from:a.d,to:a.d,k,m:a.m,n:1,a:a.a,one:a.a})});return g};
+ d.innerHTML='<div class="pp-wrap"><div class="pp-load">Aapka hisaab load ho raha hai…</div></div>';
+ const wrap=d.firstChild;
  (async()=>{
-  let res;try{const r=await sb.rpc('portal_get',{t:tk});if(r.error)throw r.error;res=r.data}catch(e){hs.textContent='Network problem hai. Thodi der baad dobara kholiye.';return}
-  if(!res||!res.data){hs.textContent='Ye link band ho gaya hai. Mess se naya link maang lijiye.';return}
-  const x=res.data;hs.textContent=x.n+(x.b?' • '+x.b:'');
-  const c=E('', 'background:#171a24;border-radius:14px;padding:14px;margin-bottom:12px');
-  E(x.due>0?'Kitna dena hai':'Hisab','opacity:.7;font-size:13px',c);
-  E(x.due>0?money(x.due):(x.adv>0?'Kuch due nahi ✅ (Advance '+money(x.adv)+')':'Kuch due nahi ✅'),'font-size:34px;font-weight:800;color:'+(x.due>0?'#ff7b72':'#6fdc8c'),c);
-  if(x.od>0&&x.od!==x.due)E('Isme se abhi dena hai: '+money(x.od),'margin-top:4px;color:#e7b75b',c);
-  if(x.due>0&&x.upi){const a=document.createElement('a');a.textContent='💳 Pay '+money(x.od>0?x.od:x.due)+' via UPI';a.href='upi://pay?pa='+encodeURIComponent(x.upi.id)+'&pn='+encodeURIComponent(x.upi.name)+'&am='+(x.od>0?x.od:x.due)+'&cu=INR&tn='+encodeURIComponent('Mess fee '+x.n);a.style.cssText='display:inline-block;margin-top:10px;background:#e7b75b;color:#111;padding:12px 18px;border-radius:12px;font-weight:700;text-decoration:none';c.appendChild(a);E('UPI ID: '+x.upi.id,'font-size:12px;opacity:.6;margin-top:6px',c)}
-  if(x.pl&&x.pl.length)E('Plan: '+x.pl.join(' + ')+(x.r?' — '+money(x.r)+'/month':''),'font-size:13px;opacity:.8;margin-bottom:6px');
-  if(x.cur)E('Is month: '+fd(x.cur.s)+' → '+fd(x.cur.e)+' • Absent meals: '+x.cur.skip+(x.cur.cut>0?' • Kata: '+money(x.cur.cut):''),'font-size:13px;opacity:.8;margin-bottom:12px');
-  if(x.cur){E('Is month ke absent','font-weight:700;margin:8px 0 6px');const ab=E('','background:#171a24;border-radius:12px;padding:10px 12px;margin-bottom:6px;font-size:14px');
-   const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],dd=s=>Number(s.slice(8,10))+' '+MN[Number(s.slice(5,7))-1];
-   if(!(x.abs||[]).length)E('Is month koi absent nahi ✅','opacity:.8',ab);
-   (x.abs||[]).forEach(a=>E(dd(a.d)+' – '+(x.pl&&a.m.length>=x.pl.length?'Full day':a.m.join(', ')),'padding:3px 0',ab));
-   E('Absent ka paisa month poora hone par bill mein kat jata hai.','font-size:12px;opacity:.6;margin-top:6px',ab)}
-  E('Har month ka bill','font-weight:700;margin:8px 0 6px');
-  (x.bills||[]).slice().reverse().forEach(b=>{const left=Math.max(0,b.t-b.p);const r=E('','background:#171a24;border-radius:12px;padding:10px 12px;margin-bottom:6px;font-size:14px');
-   E(b.l+' • Bill '+money(b.t)+(b.i?' ('+b.i+')':''),'',r);E(left<=0?'✅ Pura paid':(b.p>0?'🟡 '+money(left)+' baki':'❌ '+money(left)+' baki'),'margin-top:2px;opacity:.9',r)});
-  E('Chhutti (absent) maangiye','font-weight:700;margin:16px 0 6px');
-  const f=document.createElement('div');f.style.cssText='background:#171a24;border-radius:14px;padding:14px';box.appendChild(f);
-  const inp=(lbl,type)=>{E(lbl,'font-size:12px;opacity:.7;margin-top:8px',f);const i=document.createElement(type==='sel'?'select':'input');if(type!=='sel')i.type=type;i.style.cssText='width:100%;padding:10px;border-radius:10px;border:1px solid #333;background:#0e1017;color:#fff;font-size:16px;box-sizing:border-box';f.appendChild(i);return i};
-  const t0=new Date(Date.now()+5.5*3600e3).toISOString().slice(0,10);
-  const fi=inp('Kis date se','date');fi.value=t0;fi.min=t0;const ti=inp('Kis date tak (last day)','date');ti.value=t0;ti.min=t0;
-  const ki=inp('Kaunsa khana','sel');[['1','Full day'],['4','Lunch + Dinner only'],['2','Lunch only'],['3','Dinner only']].forEach(o=>{const op=document.createElement('option');op.value=o[0];op.textContent=o[1];ki.appendChild(op)});
-  const ni=inp('Note (optional)','text');ni.maxLength=200;ni.placeholder='e.g. ghar ja rahi hu';
-  const btn=document.createElement('button');btn.textContent='Bhejiye';btn.style.cssText='margin-top:14px;width:100%;padding:13px;border:0;border-radius:12px;background:#e7b75b;color:#111;font-weight:700;font-size:16px';f.appendChild(btn);
-  const msg=E('','margin-top:8px;font-size:14px',f);
-  btn.onclick=async()=>{msg.textContent='';if(!fi.value||!ti.value||ti.value<fi.value){msg.textContent='Sahi dates chuniye.';return}btn.disabled=true;
-   try{const r=await sb.rpc('portal_request',{t:tk,f:fi.value,tt:ti.value,k:Number(ki.value),n:ni.value});if(r.error)throw r.error;
-    msg.textContent={ok:'✅ Request chali gayi. Mess approve karte hi absent lag jayega.',baddate:'Date galat hai (30 din se zyada ya purani date).',toomany:'Pehle wali requests ka jawab aane dijiye.',invalid:'Ye link band hai.'}[r.data]||'Kuch gadbad hui, dobara try kijiye.';if(r.data==='ok'){setTimeout(()=>location.reload(),1500)}}
-   catch(e){msg.textContent='Network problem, dobara try kijiye.'}btn.disabled=false};
-  if((res.requests||[]).length){E('Aapki pichhli requests','font-weight:700;margin:16px 0 6px');const ST={pending:'⏳ Waiting',approved:'✅ Approved',rejected:'✖ Mana'},KN={1:'Full day',2:'Lunch',3:'Dinner',4:'Lunch+Dinner'};
-   res.requests.forEach(q=>E(fd(q.from)+(q.to!==q.from?' → '+fd(q.to):'')+' • '+KN[q.kind]+' • '+ST[q.status],'font-size:14px;padding:4px 0',box))}
-  E('Last update: '+new Date(res.updated_at).toLocaleString('en-IN'),'font-size:11px;opacity:.5;margin-top:16px');
+  let res;try{const r=await sb.rpc('portal_get',{t:tk});if(r.error)throw r.error;res=r.data}catch(e){wrap.innerHTML='<div class="pp-load">Network problem hai. Thodi der baad dobara kholiye.</div>';return}
+  if(!res||!res.data){wrap.innerHTML='<div class="pp-load">Ye link band ho gaya hai. Mess se naya link maang lijiye.</div>';return}
+  const x=res.data,cy=x.cy||[],cur=cy.find(c=>!c.done)||null,last=cy.find(c=>c.done)||null,ref=cur||cy[0]||null,h=[];
+  // header + what she owes now
+  h.push(`<div class="pp-hero"><div class="pp-brand">Shri Ji Mess &amp; Mini Cafe</div><div class="pp-name">${H(x.n)}</div><div class="pp-meta">${x.b?'Batch '+H(x.b)+' &nbsp;·&nbsp; ':''}Aapka hisaab, ${dd(today)} tak</div><div class="pp-pill">Plan: ${H(plan(x.pl))}${x.r?' &nbsp;·&nbsp; '+rs(x.r)+'/month':''}</div></div><div class="pp-main">`);
+  const pay=x.od>0?x.od:x.due;
+  h.push(`<div class="pp-card"><div class="pp-lbl">${x.due>0?'Abhi jama karna hai':'Aapka hisaab'}</div><div class="pp-amt ${x.due>0?'due':'ok'}">${x.due>0?rs(x.due):'Sab clear ✅'}</div><div class="pp-small">${x.due>0?(x.od>0&&x.od!==x.due?'Isme se <b>'+rs(x.od)+'</b> pichhle month ka hai. ':'')+'Fee advance mein li jati hai — month start hote hi poore month ki fee.':(x.adv>0?'Aapka <b>'+rs(x.adv)+'</b> advance mein jama hai — ye agle month ki fee mein kam ho jayega.':'Koi paisa baki nahi hai. Thank you! 🙏')}</div>`
+   +(x.due>0&&x.upi?`<a class="pp-pay" href="upi://pay?pa=${encodeURIComponent(x.upi.id)}&pn=${encodeURIComponent(x.upi.name||'Shri Ji Mess')}&am=${pay}&cu=INR&tn=${encodeURIComponent('Mess fee '+x.n)}">💳 ${rs(pay)} pay kijiye (UPI)</a>`:'')+`</div>`);
+  // short summary, like the PDF
+  const li=[];
+  if(x.join&&ref)li.push(`Aapne <b>${dd(x.join)}</b> ko mess shuru kiya. Aapka month har baar <b>${D(ref.s).getDate()} tareekh</b> se agle month ki <b>${D(ref.e).getDate()} tareekh</b> tak chalta hai.`);
+  const line=(c,word)=>{const n=c.abs.length,ex=(c.it||[]).filter(i=>i.t!=='discount'),dc=(c.it||[]).filter(i=>i.t==='discount');
+   const calc=c.bill!==null?` Bill: ${rs(c.base)}${c.cut?' − '+rs(c.cut)+' absent':''}${ex.map(i=>' + '+rs(i.a)+' '+H(i.l)).join('')}${dc.map(i=>' − '+rs(i.a)+' '+H(i.l)).join('')} = <b>${rs(c.bill)}</b>.`:'';
+   if(!c.co)return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?n+' din absent'+(c.ext?', iski jagah month '+c.ext+' din aage badhaya gaya':''):'koi absent nahi'}.${calc}`;
+   return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?'<b>'+n+' din</b> absent, uska <b>'+rs(c.cut)+'</b> kata.':'koi absent nahi ✅.'}${calc}${c.done?(c.left>0?' Abhi <b>'+rs(c.left)+' baki</b>.':' Poora paid ✅'):''}`};
+  if(last)li.push(line(last,'Pichhla month'));
+  if(cur)li.push(line(cur,'Abhi wala month'));
+  li.push(x.due>0?`Isliye abhi <b>${rs(x.due)}</b> jama karna hai.`:(x.adv>0?`Aapka sab clear hai ✅ aur <b>${rs(x.adv)}</b> advance jama hai.`:'Aapka sab clear hai ✅'));
+  h.push(`<div class="pp-sum"><div class="pp-lbl" style="color:#9a7414">Short mein samjhiye</div><ol>${li.map(l=>'<li>'+l+'</li>').join('')}</ol></div>`);
+  // step 1: the rate of one meal
+  if(ref&&ref.co){const R=ref.mr||{},ks=Object.keys(R).filter(k=>R[k]>0);
+   h.push(`<div class="pp-h"><span class="n">STEP 1</span>Ek khane ka rate</div><div class="pp-card"><div class="pp-small">Month ki fee <b>${rs(ref.rate)}</b> ÷ ${ref.dim} din = <b>${rs(ref.pd,1)}</b> ek din ka. Jis khane ka aap absent batati hain, uska paisa bill se <b>kat jata hai</b>.</div>
+    <table class="pp-t"><tr><th>Khana</th><th>Ek baar ka</th></tr>${ks.map(k=>`<tr><td>${k}</td><td>${rs(R[k],1)}</td></tr>`).join('')}<tr class="tot"><td>Poora din</td><td>${rs(ref.pd,1)}</td></tr></table>
+    <div class="pp-note">⏰ Lunch off <b>10:30 AM</b> se pehle aur Dinner off <b>6 PM</b> se pehle batayein — tabhi paisa katta hai. Baad mein batane par khana ban chuka hota hai.</div></div>`)}
+  // step 2: every month — the bill and each absent day
+  h.push(`<div class="pp-h"><span class="n">STEP 2</span>Har month ka bill aur har din ka absent</div>`);
+  const month=(c,i)=>{const n=c.abs.length,tag=!c.done?'<span class="pp-tag run">Chal raha hai</span>':(c.left>0?'<span class="pp-tag due">'+rs(c.left)+' baki</span>':'<span class="pp-tag paid">Poora paid ✅</span>');
+   const top=`<div class="pp-mtop"><div><div class="pp-mttl">${dd(c.s)} – ${dd(c.e)}</div><div class="pp-rng">${c.len} din · ${n} din absent${c.co&&c.cut?' · '+rs(c.cut)+' kata':''}</div></div>${tag}</div>`;
+   let body='';
+   if(c.bill!==null){const r=(a,b,k)=>`<div class="r ${k||''}"><span>${a}</span><span>${b}</span></div>`;
+    body+=`<div class="pp-calc">${r('Month ki fee',rs(c.base))}${c.co&&c.cut?r('− Absent ka kata (neeche list)','− '+rs(c.cut),'minus'):''}${(c.it||[]).map(i=>i.t==='discount'?r('− '+H(i.l),'− '+rs(i.a),'minus'):r('+ '+H(i.l),'+ '+rs(i.a),'plus')).join('')}${r('Is month ka bill',rs(c.bill),'t')}${r('Aapne jama kiye',rs(c.paid))}${c.left>0?r('Baki',rs(c.left),'left'):r('Baki','₹0 ✅','clear')}</div>`}
+   body+=`<div class="pp-sub">Har din ka absent</div>`;
+   if(!n)body+=`<div class="pp-empty">Is month koi absent nahi ✅</div>`;
+   else{body+=`<table class="pp-t"><tr><th>Date</th><th>Khana nahi khaya</th><th>${c.co?'Kitna kata':''}</th></tr>`+groups(c.abs).map(g=>g.n===1
+     ?`<tr><td style="white-space:nowrap">${ddw(g.from)}${g.from>today?'<span class="fut">aage</span>':''}</td><td>${meals(g.m,c.pl)}</td><td>${c.co?rs(g.a,1):''}</td></tr>`
+     :`<tr><td>${dd(g.from)} – ${dd(g.to)}<br><span class="wd">${g.n} din lagatar</span>${g.to>today?'<span class="fut">aage</span>':''}</td><td>${meals(g.m,c.pl)}</td><td>${c.co?rs(g.a,1)+'<br><span class="wd">'+g.n+' × '+rs(g.one,1)+'</span>':''}</td></tr>`).join('');
+    if(c.co){body+=`<tr class="tot"><td colspan="2">Kul absent (${n} din)</td><td>${rs(c.tot)}</td></tr>`;
+     if(c.cr>0)body+=`<tr class="cr"><td colspan="2">− ${c.len} din ka month, fee 30 din ki: ${c.len-30} din free</td><td>− ${rs(c.cr,1)}</td></tr><tr class="tot"><td colspan="2">Bill mein kata</td><td>${rs(c.cut)}</td></tr>`}
+    body+=`</table>`;
+    if(!c.co)body+=`<div class="pp-note">Is month absent ka paisa nahi kata${c.ext?' — iski jagah aapka month '+c.ext+' din aage badhaya gaya tha':''}.</div>`;
+    if(c.co&&c.abs.some(a=>a.d>today))body+=`<div class="pp-note">"aage" wale din aapne pehle se off bataye hain, unka paisa bhi is bill mein kat chuka hai.</div>`}
+   return i<2?`<div class="pp-card">${top}${body}</div>`:`<details class="pp-old"><summary>${top}<div class="more">Poora hisaab dekhiye ▾</div></summary><div class="in">${body}</div></details>`};
+  cy.forEach((c,i)=>h.push(month(c,i)));
+  if(!cy.length)h.push(`<div class="pp-card pp-small">Abhi koi month nahi bana hai.</div>`);
+  // payments
+  h.push(`<div class="pp-h"><span class="n">STEP 3</span>Aapke payments</div><div class="pp-card">`+((x.pays||[]).length?(x.pays||[]).map(p=>`<div class="pp-pr"><div><div>${dd(p.d)} ${D(p.d).getFullYear()}</div><div class="m">${H(p.m)}${p.r?' · Receipt '+H(p.r):''}</div></div><div class="a">${rs(p.a)}</div></div>`).join(''):'<div class="pp-small">Abhi koi payment nahi.</div>')
+   +`<div class="pp-note" style="margin-top:12px">💳 Paytm / UPI${x.upi&&x.upi.num?' number <b>'+H(x.upi.num)+'</b> ·':''} UPI ID <b>${H(x.upi?x.upi.id:'')}</b><br>Payment ke baad screenshot WhatsApp par bhej dijiye, receipt turant aa jayegi.</div></div>`);
+  // leave form
+  h.push(`<div class="pp-h">Chhutti (absent) maangiye</div><div class="pp-card pp-form"><label>Kis date se</label><input type="date" id="ppF"><label>Kis date tak (last day)</label><input type="date" id="ppT"><label>Kaunsa khana</label><select id="ppK"><option value="1">Poora din</option><option value="4">Lunch + Dinner</option><option value="2">Sirf Lunch</option><option value="3">Sirf Dinner</option></select><label>Note (optional)</label><input type="text" id="ppN" maxlength="200" placeholder="e.g. ghar ja rahi hu"><button class="pp-btn" id="ppB">Request bhejiye</button><div class="pp-msg" id="ppM"></div></div>`);
+  const ST={pending:'⏳ Waiting',approved:'✅ Approved',rejected:'✖ Mana'},KN={1:'Poora din',2:'Lunch',3:'Dinner',4:'Lunch+Dinner'};
+  if((res.requests||[]).length)h.push(`<div class="pp-card"><div class="pp-lbl">Aapki pichhli requests</div>`+res.requests.map(q=>`<div class="pp-pr"><div>${dd(q.from)}${q.to!==q.from?' – '+dd(q.to):''} · ${KN[q.kind]||''}</div><div class="m">${ST[q.status]||''}</div></div>`).join('')+`</div>`);
+  h.push(`<div class="pp-foot">🔒 Ye page sirf aapke liye hai, please link kisi ke saath share mat kijiye.<br>Koi sawaal ho to WhatsApp par puchh lijiye.<br>Last update: ${H(new Date(res.updated_at).toLocaleString('en-IN'))}</div></div>`);
+  wrap.innerHTML=h.join('');
+  const F=document.getElementById('ppF'),T=document.getElementById('ppT'),B=document.getElementById('ppB'),Mg=document.getElementById('ppM');
+  F.value=T.value=F.min=T.min=today;
+  B.onclick=async()=>{Mg.textContent='';if(!F.value||!T.value||T.value<F.value){Mg.textContent='Sahi dates chuniye.';return}B.disabled=true;
+   try{const r=await sb.rpc('portal_request',{t:tk,f:F.value,tt:T.value,k:Number(document.getElementById('ppK').value),n:document.getElementById('ppN').value});if(r.error)throw r.error;
+    Mg.textContent={ok:'✅ Request chali gayi. Mess approve karte hi absent lag jayega.',baddate:'Date galat hai (30 din se zyada ya purani date).',toomany:'Pehle wali requests ka jawab aane dijiye.',invalid:'Ye link band hai.'}[r.data]||'Kuch gadbad hui, dobara try kijiye.';if(r.data==='ok')setTimeout(()=>location.reload(),1800)}
+   catch(e){Mg.textContent='Network problem, dobara try kijiye.'}B.disabled=false};
  })();
 })();
 </script>
