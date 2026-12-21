@@ -1316,15 +1316,17 @@ function saveStudent(){
  if(editingStudentId){
    const s=db.students.find(x=>x.id===editingStudentId);
    if(s){
-     s.name=name;s.gender=$('sGender')&&$('sGender').value==='M'?'M':'F';s.tillToday=$('sTill').checked;s.mobile=$('sMobile').value.trim();s.batch=$('sBatch').value.trim();s.join=$('sJoin').value;s.plan=$('sPlan').value;{const nr=Number($('sRate').value||0);if(nr!==Number(s.rate)){s.rateChanges=[]}s.rate=nr}s.days=Number($('sDays').value||0)||0;s.meals=selectedMeals;s.mealRate=mealRate;
+     s.name=name;s.gender=$('sGender')&&$('sGender').value==='M'?'M':'F';s.tillToday=$('sTill').checked;s.mobile=$('sMobile').value.trim();s.batch=$('sBatch').value.trim();s.join=$('sJoin').value;s.plan=$('sPlan').value;{const nr=Number($('sRate').value||0);if(nr!==Number(s.rate)){s.rateChanges=[]}s.rate=nr}s.days=planDays($('sDays').value);s.meals=selectedMeals;s.mealRate=mealRate;
      audit('UPDATE','Student',name);
    }
  } else {
-   const s={id:crypto.randomUUID(),gender:$('sGender')&&$('sGender').value==='M'?'M':'F',tillToday:$('sTill').checked,name,mobile:$('sMobile').value.trim(),batch:$('sBatch').value.trim(),join:$('sJoin').value||todayStr(),plan:$('sPlan').value,rate:Number($('sRate').value||0),days:Number($('sDays').value||0)||0,active:true,meals:selectedMeals,mealRate};
+   const s={id:crypto.randomUUID(),gender:$('sGender')&&$('sGender').value==='M'?'M':'F',tillToday:$('sTill').checked,name,mobile:$('sMobile').value.trim(),batch:$('sBatch').value.trim(),join:$('sJoin').value||todayStr(),plan:$('sPlan').value,rate:Number($('sRate').value||0),days:planDays($('sDays').value),active:true,meals:selectedMeals,mealRate};
    db.students.push(s);audit('CREATE','Student',name);
  }
  clearStudent();renderAll();alert('Student saved');
 }
+// short plans (10/15 days) end after one period; 28-30 typed here means a normal month, which renews every month
+function planDays(v){const n=Math.floor(Number(v||0)||0);return n>0&&n<28?n:0}
 function clearStudent(){if($('sCat'))$('sCat').value='full';if($('sTill'))$('sTill').checked=false;['sName','sMobile','sBatch'].forEach(id=>$(id).value='');if($('sGender'))$('sGender').value='F';$('sJoin').value=todayStr();$('sPlan').value='monthly';$('sRate').value=3800;if($('sDays'))$('sDays').value='';renderMealChecks();renderMealRateInputs();onPlanChange();editingStudentId=null;const btn=$('studentSaveBtn');if(btn)btn.textContent='Save Student'}
 function editStudent(id){
  const s=db.students.find(x=>x.id===id);if(!s)return;
@@ -3960,6 +3962,13 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const old=s2.join;s2.join=j;try{ensureCycleBills()}catch(e){}
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student join date',details:s2.name+': '+old+' → '+j});done++;
+   } else if(o.type==='setDays'){
+    // plan length fix: 0 = normal month (renews every month), 1-27 = short plan that does not renew
+    const s2=db.students.find(x=>x.id===o.studentId)||s,dn=Number(o.days);
+    if(!Number.isInteger(dn)||dn<0||dn>30){await claim('failed','bad days');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const old=Number(s2.days||0);s2.days=planDays(dn);try{ensureCycleBills()}catch(e){}
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student plan days',details:s2.name+': '+(old?old+' days':'full month')+' → '+(s2.days?s2.days+' days':'full month (renews)')});done++;
    } else if(o.type==='setMeals'){
     const s2=db.students.find(x=>x.id===o.studentId)||s,ml=(o.meals||[]).filter(m=>FULL_MEALS.includes(m));
     if(!ml.length){await claim('failed','no meals');continue}
@@ -4252,7 +4261,7 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-21.2';
+const APP_BUILD='2026-12-21.3';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
