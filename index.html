@@ -3924,6 +3924,9 @@ async function patchFetch(){
     const s2=db.students.find(x=>x.id===o.studentId)||s,last=String(o.last||'');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(last)){await claim('failed','bad date');continue}
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    if(s2.active===false){ // she had left already (e.g. her join date was corrected later): rebuild her bills from the right dates, then close again
+     s2.active=true;db.bills.forEach(x=>{if(x.studentId===s2.id&&!x.voided&&x.closedEarly&&!isMonthLocked(x.month)){x.voided=true;x.stale=true}});try{ensureCycleBills()}catch(e){}
+    }
     const L=leaveCalc(s2,last);
     if(L&&L.bl&&!isMonthLocked(L.bl.month)){L.bl.amount=L.val;L.bl.cycleEnd=last<L.c.end?last:L.bl.cycleEnd;L.bl.manual=true;L.bl.closedEarly=true;billRecalc(L.bl)}
     db.bills.forEach(x=>{if(x.studentId===s2.id&&!x.voided&&x.cycleStart&&x.cycleStart>last){x.voided=true;x.stale=true}});
@@ -4267,7 +4270,7 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-23.1';
+const APP_BUILD='2026-12-23.2';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
