@@ -3873,6 +3873,12 @@ async function patchFetch(){
    if(o.type==='setMobile'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const s2=db.students.find(x=>x.id===o.studentId)||s;const old=s2.mobile||'';s2.mobile=String(o.mobile||'');if(o.batch!==undefined)s2.batch=String(o.batch);db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student mobile (fix)',details:s2.name+': '+old+' → '+s2.mobile});done++;
+   } else if(o.type==='setName'){
+    // name fix (e.g. a girl added from WhatsApp before she told her name)
+    const s2=db.students.find(x=>x.id===o.studentId)||s,nm=String(o.name||'').replace(/\s+/g,' ').trim().slice(0,40);
+    if(nm.length<2){await claim('failed','bad name');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    const old=s2.name||'';s2.name=nm;db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student name (fix)',details:old+' → '+nm});done++;
    } else if(o.type==='skipRemove'){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const rec=db.skips.find(x=>!x.voided&&x.studentId===o.studentId&&x.date===o.date);
@@ -4261,7 +4267,7 @@ window.addEventListener('appinstalled', ()=>{
   if(btn) btn.style.display='none';
 });
 
-const APP_BUILD='2026-12-21.3';
+const APP_BUILD='2026-12-23.1';
 let _updChecking=false;
 async function checkAppUpdate(){
  if(_updChecking||location.protocol==='file:')return;_updChecking=true;
