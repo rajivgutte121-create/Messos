@@ -3804,7 +3804,10 @@ async function xtraNo(id){try{await sb.from('charge_requests').update({status:'r
 let profReqs=[];
 async function profFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)return;
  const {data,error}=await sb.from('profile_requests').select('*').eq('status','pending').order('created_at',{ascending:true});if(error)return;
- profReqs=data||[];renderProfCard()}catch(e){console.warn('profile fetch',e)}}
+ profReqs=data||[];
+ // the owner's standing rule (26 Dec): a girl whose old payment came in and whose new month is already due gets her hisab page without a tap
+ for(const r of profReqs.filter(x=>x.note==='auto-send'&&db.students.some(s=>s.id===x.student_id)))try{await profYes(r.id)}catch(e){console.warn('auto hisab link',e)}
+ renderProfCard()}catch(e){console.warn('profile fetch',e)}}
 function renderProfCard(){
  const el=$('profCard');if(!el)return;const list=profReqs;
  if(!list.length){el.style.display='none';el.innerHTML='';return}
@@ -3984,6 +3987,14 @@ async function patchFetch(){
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
     const old=(s2.meals||[]).join(',');s2.meals=FULL_MEALS.filter(m=>ml.includes(m));
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Student meals',details:s2.name+': '+old+' → '+s2.meals.join(',')});done++;
+   } else if(o.type==='setPortalToken'){
+    // her private hisab page was made outside the app (owner said "statement bhejdo"): the app takes that link over and keeps the page up to date
+    const s2=db.students.find(x=>x.id===o.studentId)||s,tk=String(o.token||'');
+    if(!/^[a-z0-9]{16,40}$/.test(tk)){await claim('failed','bad token');continue}
+    if(s2.portalToken&&s2.portalToken!==tk){await claim('failed','she already has another link');continue}
+    if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
+    s2.portalToken=tk;db.meta=db.meta||{};db.meta.portal=true;
+    db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Hisab link (WhatsApp)',details:s2.name+': private page bana'});done++;
    } // unknown op: left waiting for a newer app version (never marked failed)
   }
   if(done){db.audit=db.audit.slice(0,300);save();renderAll();toast(done+' fixes applied ✅');done=0}
