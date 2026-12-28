@@ -3625,6 +3625,7 @@ function portalData(s){
 async function syncPortal(force){
  if(!currentUser||!portalOn())return;
  let hs={};try{hs=JSON.parse(localStorage.getItem('portalHash')||'{}')}catch(e){}
+ {let n=0;activeStudents().forEach(s=>{if(!s.portalToken){s.portalToken=portalToken();n++}});if(n){audit('UPDATE','Portal',n+' naye hisab page (har student ka page taiyaar)');save()}}
  const rows=[];
  activeStudents().forEach(s=>{if(!s.portalToken)return;const d=portalData(s),k=JSON.stringify({...d,at:0});if(force||hs[s.portalToken]!==k){rows.push({token:s.portalToken,owner:currentUser.id,student_id:s.id,data:d,updated_at:d.at});hs[s.portalToken]=k}});
  if(!rows.length)return;
@@ -3808,7 +3809,7 @@ async function profFetch(){try{if(!currentUser||typeof sb==='undefined'||!sb)ret
  const {data,error}=await sb.from('profile_requests').select('*').eq('status','pending').order('created_at',{ascending:true});if(error)return;
  profReqs=data||[];
  // the owner's standing rule (26 Dec): a girl whose old payment came in and whose new month is already due gets her hisab page without a tap
- for(const r of profReqs.filter(x=>x.note==='auto-send'&&db.students.some(s=>s.id===x.student_id)))try{await profYes(r.id)}catch(e){console.warn('auto hisab link',e)}
+ for(const r of profReqs.filter(x=>db.students.some(s=>s.id===x.student_id)))try{await profYes(r.id)}catch(e){console.warn('auto hisab link',e)} // owner 28 Dec: meri permission ki jrurt nahi - sab apne aap
  renderProfCard()}catch(e){console.warn('profile fetch',e)}}
 function renderProfCard(){
  const el=$('profCard');if(!el)return;const list=profReqs;
