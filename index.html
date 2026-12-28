@@ -3616,7 +3616,9 @@ function portalData(s){
  const sm=(s.meals&&s.meals.length)?s.meals:FULL_MEALS,b=balance(s.id),u=upiCfg();
  const cy=cycleList(s).slice(-3).reverse().map(c=>portalCycle(s,c));
  const pays=db.payments.filter(p=>!p.voided&&p.studentId===s.id).sort((a,c)=>String(c.date).localeCompare(String(a.date))).slice(0,6).map(p=>({d:p.date,a:Math.round(Number(p.amount||0)),m:p.mode||'',r:p.receipt||''}));
- return {v:2,n:s.name,b:s.batch||'',join:s.join||'',due:Math.round(b.due),od:Math.round(overdueDue(s.id)),adv:Math.round(b.advance),
+ const led={m:billsFor(s.id).filter(x=>!x.voided).sort((a,c)=>String(a.cycleStart||a.issueDate||'').localeCompare(String(c.cycleStart||c.issueDate||''))).map(x=>({s:x.cycleStart||x.issueDate||'',e:x.cycleEnd||x.dueDate||'',b:Math.round(Number(x.finalAmount||x.amount||0))})),
+  p:db.payments.filter(p=>!p.voided&&p.studentId===s.id).sort((a,c)=>String(a.date).localeCompare(String(c.date))).map(p=>({d:p.date,a:Math.round(Number(p.amount||0))}))};
+ return {v:2,n:s.name,b:s.batch||'',join:s.join||'',due:Math.round(b.due),od:Math.round(overdueDue(s.id)),adv:Math.round(b.advance),led,
   upi:u.id?{id:u.id,name:u.name}:{id:'paytm.s3kssqe@pty',name:'Shri Ji Mess',num:'8435051520'},
   pl:FULL_MEALS.filter(m=>sm.includes(m)),r:Math.round(Number(s.rate||0)),cy,pays,at:new Date().toISOString()};
 }
@@ -4397,19 +4399,26 @@ details.pp-old[open] .more{display:none}
   const x=res.data,cy=x.cy||[],cur=cy.find(c=>!c.done)||null,last=cy.find(c=>c.done)||null,ref=cur||cy[0]||null,h=[];
   // header + what she owes now
   h.push(`<div class="pp-hero"><div class="pp-brand">Shri Ji Mess &amp; Mini Cafe</div><div class="pp-name">${H(x.n)}</div><div class="pp-meta">${x.b?'Batch '+H(x.b)+' &nbsp;·&nbsp; ':''}Aapka hisaab, ${dd(today)} tak</div><div class="pp-pill">Plan: ${H(plan(x.pl))}${x.r?' &nbsp;·&nbsp; '+rs(x.r)+'/month':''}</div></div><div class="pp-main">`);
-  const pay=x.od>0?x.od:x.due;
-  h.push(`<div class="pp-card"><div class="pp-lbl">${x.due>0?'Abhi jama karna hai':'Aapka hisaab'}</div><div class="pp-amt ${x.due>0?'due':'ok'}">${x.due>0?rs(x.due):'Sab clear ✅'}</div><div class="pp-small">${x.due>0?(x.od>0&&x.od!==x.due?'Isme se <b>'+rs(x.od)+'</b> pichhle month ka hai. ':'')+'Fee advance mein li jati hai — month start hote hi poore month ki fee.':(x.adv>0?'Aapka <b>'+rs(x.adv)+'</b> advance mein jama hai — ye agle month ki fee mein kam ho jayega.':'Koi paisa baki nahi hai. Thank you! 🙏')}</div>`
+  const pay=x.due;
+  // khaata: total of all bills - total of all payments; shown only when it gives exactly the amount above
+  const L=x.led&&(x.led.m||[]).length?x.led:null,lb=L?L.m.reduce((a,m)=>a+m.b,0):0,lp=L?L.p.reduce((a,p)=>a+p.a,0):0,lok=!!L&&Math.abs((lb-lp)-(x.due-x.adv))<=1;
+  const curB=cy.find(c=>!c.done&&c.bill!==null)||null,split=x.due>0&&x.od>0&&curB&&Math.abs(x.od+curB.bill-x.due)<=1;
+  h.push(`<div class="pp-card"><div class="pp-lbl">${x.due>0?'Abhi jama karna hai':'Aapka hisaab'}</div><div class="pp-amt ${x.due>0?'due':'ok'}">${x.due>0?rs(x.due):'Sab clear ✅'}</div><div class="pp-small">${x.due>0?(split?'<b>'+rs(x.od)+'</b> pichhle mahino ka baki + <b>'+rs(curB.bill)+'</b> is month ('+dd(curB.s)+' – '+dd(curB.e)+') ki fee. ':(x.od>0&&x.od!==x.due?'Isme se <b>'+rs(x.od)+'</b> pichhle month ka hai. ':''))+'Fee advance mein li jati hai — month start hote hi poore month ki fee.':(x.adv>0?'Aapka <b>'+rs(x.adv)+'</b> advance mein jama hai — ye agle month ki fee mein kam ho jayega.':'Koi paisa baki nahi hai. Thank you! 🙏')}</div>`
    +(x.due>0&&x.upi?`<a class="pp-pay" href="upi://pay?pa=${encodeURIComponent(x.upi.id)}&pn=${encodeURIComponent(x.upi.name||'Shri Ji Mess')}&am=${pay}&cu=INR&tn=${encodeURIComponent('Mess fee '+x.n)}">💳 ${rs(pay)} pay kijiye (UPI)</a>`:'')+`</div>`);
+  if(lok){const r=(a,b,k)=>`<div class="r ${k||''}"><span>${a}</span><span>${b}</span></div>`;
+   h.push(`<div class="pp-h"><span class="n">KHAATA</span>Shuru se ab tak ka poora hisaab</div><div class="pp-card"><div class="pp-sub" style="margin-top:0">Har month ka bill (absent kaat kar)</div><div class="pp-calc">${L.m.map(m=>r(dd(m.s)+' – '+dd(m.e)+(m.e>=today&&m.s<=today?' <span class="wd">(chal raha)</span>':''),rs(m.b))).join('')}${r('Kul bill',rs(lb),'t')}</div>`
+    +`<div class="pp-sub">Aapne jama kiye</div><div class="pp-calc">${L.p.length?L.p.map(p=>r(dd(p.d)+' '+D(p.d).getFullYear(),rs(p.a))).join(''):r('Abhi koi payment nahi','₹0')}${r('Kul jama',rs(lp),'t')}</div>`
+    +`<div class="pp-calc">${x.due>0?r('Baki ('+rs(lb)+' − '+rs(lp)+')',rs(x.due),'left'):(x.adv>0?r('Advance jama ('+rs(lp)+' − '+rs(lb)+')',rs(x.adv),'clear'):r('Baki','₹0 ✅','clear'))}</div></div>`)}
   // short summary, like the PDF
   const li=[];
   if(ref)li.push(`Aapka month har baar <b>${D(ref.s).getDate()} tareekh</b> se agle month ki <b>${D(ref.e).getDate()} tareekh</b> tak chalta hai.${x.join?' (Mess shuru kiya: '+dd(x.join)+' '+D(x.join).getFullYear()+')':''}`);
   const line=(c,word)=>{const n=c.abs.length,ex=(c.it||[]).filter(i=>i.t!=='discount'),dc=(c.it||[]).filter(i=>i.t==='discount');
    const calc=c.bill===null?'':(!c.cut&&!(c.it||[]).length?` Bill: <b>${rs(c.bill)}</b>.`:` Bill: ${rs(c.base)}${c.cut?' − '+rs(c.cut)+' absent':''}${ex.map(i=>' + '+rs(i.a)+' '+H(i.l)).join('')}${dc.map(i=>' − '+rs(i.a)+' '+H(i.l)).join('')} = <b>${rs(c.bill)}</b>.`);
    if(!c.co)return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?n+' din absent'+(c.ext?', iski jagah month '+c.ext+' din aage badhaya gaya':''):'koi absent nahi'}.${calc}`;
-   return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?'<b>'+n+' din</b> absent, uska <b>'+rs(c.cut)+'</b> kata.':'koi absent nahi ✅.'}${calc}${c.done?(c.left>0?' Abhi <b>'+rs(c.left)+' baki</b>.':' Poora paid ✅'):''}`};
+   return `${word} <b>${dd(c.s)} – ${dd(c.e)}</b>: ${n?'<b>'+n+' din</b> absent, uska <b>'+rs(c.cut)+'</b> kata.':'koi absent nahi ✅.'}${calc}${!lok&&c.done?(c.left>0?' Abhi <b>'+rs(c.left)+' baki</b>.':' Poora paid ✅'):''}`};
   if(last)li.push(line(last,'Pichhla month'));
   if(cur)li.push(line(cur,'Abhi wala month'));
-  li.push(x.due>0?`Isliye abhi <b>${rs(x.due)}</b> jama karna hai.`:(x.adv>0?`Aapka sab clear hai ✅ aur <b>${rs(x.adv)}</b> advance jama hai.`:'Aapka sab clear hai ✅'));
+  li.push(x.due>0?(lok?`Shuru se ab tak kul bill <b>${rs(lb)}</b>, aapne <b>${rs(lp)}</b> jama kiye — isliye abhi <b>${rs(x.due)}</b> jama karna hai.`:`Isliye abhi <b>${rs(x.due)}</b> jama karna hai.`):(x.adv>0?`Aapka sab clear hai ✅ aur <b>${rs(x.adv)}</b> advance jama hai.`:'Aapka sab clear hai ✅'));
   h.push(`<div class="pp-sum"><div class="pp-lbl" style="color:#9a7414">Short mein samjhiye</div><ol>${li.map(l=>'<li>'+l+'</li>').join('')}</ol></div>`);
   // step 1: the rate of one meal
   if(ref&&ref.co){const R=ref.mr||{},ks=Object.keys(R).filter(k=>R[k]>0);
@@ -4418,11 +4427,11 @@ details.pp-old[open] .more{display:none}
     <div class="pp-note">⏰ Lunch off <b>10:30 AM</b> se pehle aur Dinner off <b>6 PM</b> se pehle batayein — tabhi paisa katta hai. Baad mein batane par khana ban chuka hota hai.</div></div>`)}
   // step 2: every month — the bill and each absent day
   h.push(`<div class="pp-h"><span class="n">STEP 2</span>Har month ka bill aur har din ka absent</div>`);
-  const month=(c,i)=>{const n=c.abs.length,tag=!c.done?'<span class="pp-tag run">Chal raha hai</span>':(c.left>0?'<span class="pp-tag due">'+rs(c.left)+' baki</span>':'<span class="pp-tag paid">Poora paid ✅</span>');
+  const month=(c,i)=>{const n=c.abs.length,tag=!c.done?'<span class="pp-tag run">Chal raha hai</span>':(lok?'<span class="pp-tag paid">Khatam</span>':(c.left>0?'<span class="pp-tag due">'+rs(c.left)+' baki</span>':'<span class="pp-tag paid">Poora paid ✅</span>'));
    const top=`<div class="pp-mtop"><div><div class="pp-mttl">${dd(c.s)} – ${dd(c.e)}</div><div class="pp-rng">${c.len} din · ${n} din absent${c.co&&c.cut?' · '+rs(c.cut)+' kata':''}</div></div>${tag}</div>`;
    let body='';
    if(c.bill!==null){const r=(a,b,k)=>`<div class="r ${k||''}"><span>${a}</span><span>${b}</span></div>`;
-    body+=`<div class="pp-calc">${r('Month ki fee',rs(c.base))}${c.co&&c.cut?r('− Absent ka kata (neeche list)','− '+rs(c.cut),'minus'):''}${(c.it||[]).map(i=>i.t==='discount'?r('− '+H(i.l),'− '+rs(i.a),'minus'):r('+ '+H(i.l),'+ '+rs(i.a),'plus')).join('')}${r('Is month ka bill',rs(c.bill),'t')}${r('Aapne jama kiye',rs(c.paid))}${c.left>0?r('Baki',rs(c.left),'left'):r('Baki','₹0 ✅','clear')}</div>`}
+    body+=`<div class="pp-calc">${r('Month ki fee',rs(c.base))}${c.co&&c.cut?r('− Absent ka kata (neeche list)','− '+rs(c.cut),'minus'):''}${(c.it||[]).map(i=>i.t==='discount'?r('− '+H(i.l),'− '+rs(i.a),'minus'):r('+ '+H(i.l),'+ '+rs(i.a),'plus')).join('')}${r('Is month ka bill',rs(c.bill),'t')}${lok?'':r('Aapne jama kiye',rs(c.paid))+(c.left>0?r('Baki',rs(c.left),'left'):r('Baki','₹0 ✅','clear'))}</div>`}
    body+=`<div class="pp-sub">Har din ka absent</div>`;
    if(!n)body+=`<div class="pp-empty">Is month koi absent nahi ✅</div>`;
    else{body+=`<table class="pp-t"><tr><th>Date</th><th>Khana nahi khaya</th><th>${c.co?'Kitna kata':''}</th></tr>`+groups(c.abs).map(g=>g.n===1
