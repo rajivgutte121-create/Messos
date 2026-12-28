@@ -4378,7 +4378,23 @@ details.pp-old[open] .more{display:none}
 .pp-btn:disabled{opacity:.6}
 .pp-msg{margin-top:10px;font-size:14px;font-weight:600}
 .pp-foot{text-align:center;font-size:12px;color:#8a958f;margin-top:22px}
-.pp-load{padding:90px 20px;text-align:center;color:#4b5a52;font-size:15px}`;
+.pp-load{padding:90px 20px;text-align:center;color:#4b5a52;font-size:15px}
+.pp-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:12px 0 6px}
+.pp-cal .w{text-align:center;font-size:10.5px;font-weight:700;color:#8a958f;letter-spacing:.04em;padding-bottom:2px}
+.pp-cal .c{position:relative;min-height:46px;border-radius:10px;border:1px solid #e3e8e4;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.pp-cal .c b{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+.pp-cal .c i{font-style:normal;font-size:9.5px;font-weight:800;margin-top:2px;letter-spacing:.02em}
+.pp-cal .c u{text-decoration:none;position:absolute;top:2px;left:0;right:0;text-align:center;font-size:8.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.pp-cal .c.ok{background:#e9f5ee;border-color:#cfe7d9;color:#14613f}
+.pp-cal .c.off{background:#c0392b;border-color:#c0392b;color:#fff}
+.pp-cal .c.part{background:#f6c56a;border-color:#eab14d;color:#5a3d00}
+.pp-cal .c.fut{background:#fafbfa;color:#a3ada7;border-style:dashed}
+.pp-cal .c.fut.off{background:#e8a59d;border-color:#c0392b;color:#fff;border-style:dashed}
+.pp-cal .c.fut.part{background:#fbe3b4;border-style:dashed}
+.pp-cal .c.td{box-shadow:0 0 0 2px #0e4634}
+.pp-leg{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;color:#4b5a52;margin:4px 0 2px}
+.pp-leg span{display:inline-flex;align-items:center;gap:5px}.pp-leg s{text-decoration:none;width:12px;height:12px;border-radius:4px;display:inline-block}
+.pp-cnt{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}.pp-cnt span{font-size:12px;font-weight:700;padding:5px 9px;border-radius:999px;background:#f1f4f2;color:#1f2a24}`;
  document.head.appendChild(css);
  const d=document.createElement('div');d.id='portalPage';document.body.appendChild(d);document.body.classList.add('pp-on');
  const H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -4427,9 +4443,22 @@ details.pp-old[open] .more{display:none}
     <div class="pp-note">⏰ Lunch off <b>10:30 AM</b> se pehle aur Dinner off <b>6 PM</b> se pehle batayein — tabhi paisa katta hai. Baad mein batane par khana ban chuka hota hai.</div></div>`)}
   // step 2: every month — the bill and each absent day
   h.push(`<div class="pp-h"><span class="n">STEP 2</span>Har month ka bill aur har din ka absent</div>`);
+  // the month as a calendar, like the owner's attendance page: red = poora din off, orange = kuch khana off, green = khaya
+  const LET={Breakfast:'B',Lunch:'L',Snacks:'S',Dinner:'D'},LNM={B:'Breakfast',L:'Lunch',S:'Snacks',D:'Dinner'};
+  const cal=c=>{const by={};(c.abs||[]).forEach(a=>{by[a.d]=a.m});const pl=c.pl||[],full=m=>pl.length?pl.every(k=>m.includes(k)):m.length>=4;
+   let g=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(w=>`<div class="w">${w}</div>`).join(''),nOk=0,nOff=0,nPart=0,nFut=0;
+   const lead=(D(c.s).getDay()+6)%7;for(let k=0;k<lead;k++)g+='<div></div>';
+   for(let d=c.s,guard=0;d<=c.e&&guard<70;d=nx(d),guard++){const m=by[d],day=D(d).getDate(),fu=d>today,k=m?(full(m)?'off':'part'):(fu?'fut':'ok');
+    if(m){if(full(m))nOff++;else nPart++}else if(fu)nFut++;else nOk++;
+    const tl=(m?(full(m)?'Poora din off':m.join(', ')+' off'):(fu?'Aane wala din':'Khana khaya'));
+    g+=`<div class="c ${k}${fu&&m?' fut':''}${d===today?' td':''}" title="${dd(d)}: ${tl}">${day===1||d===c.s?'<u>'+MN[D(d).getMonth()]+'</u>':''}<b>${day}</b><i>${m?(full(m)?'OFF':m.map(x=>LET[x]||x[0]).join('+')):(fu?'':'✓')}</i></div>`}
+   const used=[...new Set((c.abs||[]).filter(a=>!full(a.m)).flatMap(a=>a.m.map(x=>LET[x]||x[0])))];
+   return `<div class="pp-sub" style="margin-top:4px">Calendar</div><div class="pp-cal">${g}</div>`
+    +`<div class="pp-leg"><span><s style="background:#e9f5ee;border:1px solid #cfe7d9"></s>Khana khaya</span><span><s style="background:#c0392b"></s>Poora din off</span><span><s style="background:#f6c56a"></s>Kuch khana off${used.length?' ('+used.map(x=>x+' = '+LNM[x]).join(', ')+')':''}</span>${nFut?'<span><s style="background:#fafbfa;border:1px dashed #a3ada7"></s>Aane wale din</span>':''}</div>`
+    +`<div class="pp-cnt"><span>✓ ${nOk} din khaya</span>${nOff?`<span style="background:#fbe9e7;color:#9b2a1f">${nOff} din poora off</span>`:''}${nPart?`<span style="background:#fdf1d8;color:#7a5200">${nPart} din kuch khana off</span>`:''}${nFut?`<span>${nFut} din aage</span>`:''}</div>`};
   const month=(c,i)=>{const n=c.abs.length,tag=!c.done?'<span class="pp-tag run">Chal raha hai</span>':(lok?'<span class="pp-tag paid">Khatam</span>':(c.left>0?'<span class="pp-tag due">'+rs(c.left)+' baki</span>':'<span class="pp-tag paid">Poora paid ✅</span>'));
    const top=`<div class="pp-mtop"><div><div class="pp-mttl">${dd(c.s)} – ${dd(c.e)}</div><div class="pp-rng">${c.len} din · ${n} din absent${c.co&&c.cut?' · '+rs(c.cut)+' kata':''}</div></div>${tag}</div>`;
-   let body='';
+   let body=cal(c);
    if(c.bill!==null){const r=(a,b,k)=>`<div class="r ${k||''}"><span>${a}</span><span>${b}</span></div>`;
     body+=`<div class="pp-calc">${r('Month ki fee',rs(c.base))}${c.co&&c.cut?r('− Absent ka kata (neeche list)','− '+rs(c.cut),'minus'):''}${(c.it||[]).map(i=>i.t==='discount'?r('− '+H(i.l),'− '+rs(i.a),'minus'):r('+ '+H(i.l),'+ '+rs(i.a),'plus')).join('')}${r('Is month ka bill',rs(c.bill),'t')}${lok?'':r('Aapne jama kiye',rs(c.paid))+(c.left>0?r('Baki',rs(c.left),'left'):r('Baki','₹0 ✅','clear'))}</div>`}
    body+=`<div class="pp-sub">Har din ka absent</div>`;
