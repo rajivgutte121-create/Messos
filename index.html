@@ -1714,10 +1714,10 @@ function abUnits(s){const sm=(s.meals&&s.meals.length)?s.meals:FULL_MEALS;return
 function lateMealsFor(date,mealsArr){ // meals that, by the mess rule, are too late to count as absent
  const t=todayStr();if(!date)return[];if(date<t)return[...mealsArr];if(date>t)return[];
  const d=new Date(),m=d.getHours()*60+d.getMinutes();
- return mealsArr.filter(k=>(k==='Lunch'&&m>=10*60+30)||(k==='Dinner'&&m>=18*60));
+ return mealsArr.filter(k=>(k==='Breakfast'&&m>=6*60)||(k==='Lunch'&&m>=10*60+30)||(k==='Dinner'&&m>=18*60)); // owner 31 Dec: Breakfast off only till 6 AM
 }
 function lateOk(date,mealsArr,who){const late=lateMealsFor(date,mealsArr);if(!late.length)return true;
- const ok=confirm(`${who?who+': ':''}${date<todayStr()?'Ye pichhle din ('+date+') ka absent hai.':'Aaj ka '+late.join(', ')+' ka time nikal chuka hai.'}\nRule: Lunch 10:30 ke baad aur Dinner 6 baje ke baad, ya beete din ka absent nahi katta.\n\nAgar ladki ne time par bataya tha (jaise purani chat), to OK dabayein. Warna Cancel.`);
+ const ok=confirm(`${who?who+': ':''}${date<todayStr()?'Ye pichhle din ('+date+') ka absent hai.':'Aaj ka '+late.join(', ')+' ka time nikal chuka hai.'}\nRule: Breakfast 6 AM ke baad, Lunch 10:30 ke baad aur Dinner 6 PM ke baad, ya beete din ka absent nahi katta.\n\nAgar ladki ne time par bataya tha (jaise purani chat), to OK dabayein. Warna Cancel.`);
  if(ok){try{db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'UPDATE',entity:'Late absent allowed (owner)',details:(who||'')+' '+date+' '+late.join(',')})}catch(e){}}
  return ok}
 function abDate(){return ($('abDate')&&$('abDate').value)||todayStr()}
@@ -3187,7 +3187,7 @@ function renderDayMeals(){
 }
 /* ---- Aaj kitni khayengi: today's (or tomorrow's) meal count for the kitchen, absent girls left out ---- */
 let mealDayOff=0;
-const MEAL_FINAL={Breakfast:'08:00',Lunch:'10:30',Snacks:'17:00',Dinner:'18:00'}; // after this time today's number does not change any more
+const MEAL_FINAL={Breakfast:'06:00',Lunch:'10:30',Snacks:'17:00',Dinner:'18:00'}; // after this time today's number does not change any more
 function mealSheet(d){
  const out={d,eat:{Breakfast:0,Lunch:0,Snacks:0,Dinner:0},off:{Breakfast:0,Lunch:0,Snacks:0,Dinner:0},full:[],part:[]};
  activeStudents().forEach(s=>{
@@ -4441,7 +4441,7 @@ details.pp-old[open] .more{display:none}
   if(ref&&ref.co){const R=ref.mr||{},ks=Object.keys(R).filter(k=>R[k]>0);
    h.push(`<div class="pp-h"><span class="n">STEP 1</span>Ek khane ka rate</div><div class="pp-card"><div class="pp-small">Month ki fee <b>${rs(ref.rate)}</b> ÷ ${ref.dim} din = <b>${rs(ref.pd,1)}</b> ek din ka. Jis khane ka aap absent batati hain, uska paisa bill se <b>kat jata hai</b>.</div>
     <table class="pp-t"><tr><th>Khana</th><th>Ek baar ka</th></tr>${ks.map(k=>`<tr><td>${k}</td><td>${rs(R[k],1)}</td></tr>`).join('')}<tr class="tot"><td>Poora din</td><td>${rs(ref.pd,1)}</td></tr></table>
-    <div class="pp-note">⏰ Lunch off <b>10:30 AM</b> se pehle aur Dinner off <b>6 PM</b> se pehle batayein — tabhi paisa katta hai. Baad mein batane par khana ban chuka hota hai.</div></div>`)}
+    <div class="pp-note">⏰ Breakfast off <b>6 AM</b>, Lunch off <b>10:30 AM</b> aur Dinner off <b>6 PM</b> se pehle batayein — tabhi paisa katta hai. Baad mein batane par khana ban chuka hota hai.</div></div>`)}
   // step 2: every month — the bill and each absent day
   h.push(`<div class="pp-h"><span class="n">STEP 2</span>Har month ka bill aur har din ka absent</div>`);
   // the month as a calendar, like the owner's attendance page: red = poora din off, orange = kuch khana off, green = khaya
