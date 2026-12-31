@@ -3762,11 +3762,11 @@ function renderPortalReqs(){
 
 /* ---- WhatsApp absent automation: the cloud function writes rows, the app applies them ---- */
 let waReview=[],_waBusy=false;
-function waApply(s,ranges,id){let n=0,lk=0;
+function waApply(s,ranges,id,tag){let n=0,lk=0;const nt=tag||'WhatsApp';
  ranges.forEach(r=>{for(let d=r.from;d<=r.to;d=dAdd(d,1)){if(s.join&&d<s.join)continue;if(isMonthLocked(d.slice(0,7))){lk++;continue}
   const ms=(r.meals||[]).filter(k=>(s.meals&&s.meals.length?s.meals:FULL_MEALS).includes(k));if(!ms.length)continue;
   let rec=db.skips.find(x=>!x.voided&&x.studentId===s.id&&x.date===d);
-  if(rec)rec.meals=[...new Set([...(rec.meals||[]),...ms])];else db.skips.push({id:crypto.randomUUID(),studentId:s.id,date:d,meals:[...ms],note:'WhatsApp',voided:false});n++}});
+  if(rec){const nw=ms.filter(k=>!(rec.meals||[]).includes(k));if(tag&&nw.length)rec.note=(rec.note||'')+(rec.note?' + ':'')+tag+' ('+nw.join(', ')+')';rec.meals=[...new Set([...(rec.meals||[]),...ms])]}else db.skips.push({id:crypto.randomUUID(),studentId:s.id,date:d,meals:[...ms],note:nt,voided:false});n++}});
  return {n,lk};
 }
 function waRemove(s,ranges){
@@ -4100,7 +4100,7 @@ async function waFetch(){
     if(waLocked(rg)){if(await waClaim(r.id,'auto','review',{reason:'month is locked'}))waReview.push({...r,status:'review',reason:'month is locked'});continue}
     if(!(await waClaim(r.id,'auto','applied')))continue;
     if(!changed){pushUndo('WhatsApp absent');changed=true}
-    waApply(db.students.find(x=>x.id===r.student_id)||s,rg,r.id);applied++;names.push(s.name.split(' ')[0]);audit('CREATE','Absent (WhatsApp)',s.name+' '+rg.map(x=>x.from+'→'+x.to).join(', '));
+    waApply(db.students.find(x=>x.id===r.student_id)||s,rg,r.id,/^MESS CLOSE/.test(r.reason||'')?String(r.raw||'Mess close').slice(0,40):'');applied++;names.push(s.name.split(' ')[0]);audit('CREATE','Absent (WhatsApp)',s.name+' '+rg.map(x=>x.from+'→'+x.to).join(', '));
    } else if(r.status==='undo'){
     if(!(await waClaim(r.id,'undo','undone')))continue;
     if(!changed){pushUndo('WhatsApp cancel');changed=true}
