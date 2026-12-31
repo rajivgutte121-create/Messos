@@ -617,6 +617,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 
 <section class="section active" id="home">
+<div class="actions" style="margin-bottom:10px"><button class="btn primary" style="width:100%" onclick="go('dash')">📊 Dashboard aur daily report</button></div>
 <div class="form" id="planCard" style="border:2px solid #7b5ea7;display:none"></div>
 <div class="form" id="xtraCard" style="border:2px solid #c2185b;display:none"></div>
 <div class="form" id="profCard" style="border:2px solid #0f766e;display:none"></div>
@@ -652,6 +653,20 @@ body.isOffline .offlineBadge{display:inline-flex}
 </div>
 </section>
 
+<section class="section" id="dash">
+<div class="actions" style="margin-bottom:10px"><button class="btn" onclick="go('home')">← Home</button></div>
+<div id="dashTiles" class="grid"></div>
+<div class="form"><h3>📊 Daily report</h3><div id="dashReport"></div></div>
+<div class="form" id="dashDupCard" style="border:2px solid #d9534f;display:none"><h3>⚠ Double lag rahe payments</h3><div class="mini">Same student, same amount, 3 din ke andar. Wahi payment do baar juda ho to ledger se ek hata dijiye.</div><div id="dashDup"></div></div>
+<div class="form"><h3>💳 Paytm statement milaiye</h3><div class="mini">Paytm for Business se CSV statement download karke yahan daaliye. App batayegi kaunsa fee payment judna baki hai.</div><div class="actions" style="margin-top:8px"><label class="btn primary">CSV file chuniye<input type="file" accept=".csv,text/csv" multiple style="display:none" onchange="ptmFile(event)"></label></div><div id="ptmOut"></div></div>
+<div class="form"><h3>💰 Har mahine ka collection</h3><div id="dashCol"></div></div>
+<div class="form"><h3>🔴 Sabse zyada due</h3><div id="dashDue"></div></div>
+<div class="form"><h3>⏳ Aksar late dene wali</h3><div id="dashLate"></div></div>
+<div class="form"><h3>🍽 Counter QR — aaj</h3><div id="dashScans"></div></div>
+<div class="form"><h3>🍛 Roz ki plates (14 din)</h3><div id="dashMeals"></div></div>
+<div class="form"><h3>👥 Nayi aayi / chhod kar gayi</h3><div id="dashFlow"></div></div>
+<div class="form" id="dashHidCard" style="display:none"><h3>🗂 Hataye hue students</h3><div id="dashHid"></div></div>
+</section>
 <section class="section" id="students">
 <div class="form"><h3>Add / Edit Student</h3><div class="row">
 <div class="field"><label>Name *</label><input id="sName"></div><div class="field"><label>Mobile (optional)</label><input id="sMobile"></div>
@@ -1354,7 +1369,7 @@ function toggleStudentActive(id){
  save();renderAll();
 }
 function renderStudents(){
- const q=$('studentSearch').value.toLowerCase().trim();let arr=db.students.filter(s=>q.startsWith('batch:')?String(s.batch||'').trim().toLowerCase()===q.slice(6).trim():(s.name+' '+s.mobile+' '+s.batch).toLowerCase().includes(q));
+ const q=$('studentSearch').value.toLowerCase().trim();let arr=db.students.filter(s=>!s.deleted).filter(s=>q.startsWith('batch:')?String(s.batch||'').trim().toLowerCase()===q.slice(6).trim():(s.name+' '+s.mobile+' '+s.batch).toLowerCase().includes(q));
  $('studentRows').innerHTML=arr.map(s=>{let b=balance(s.id);const noBill=billsFor(s.id).length===0;return `<tr><td><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${s.id}')">${esc(s.name)}</b>${s.active===false?' <span class="tag bad">Inactive</span>':''}<div class="mini">${esc(s.mobile)}</div></td><td>${esc(s.batch)}</td><td><input type="date" value="${esc(s.join||'')}" style="min-width:130px" onchange="setJoin('${s.id}',this.value)">${monthChipHtml(s)}</td><td>${s.plan}${s.days?' • '+s.days+' days':''}<div class="mini">${studentKind(s)==='ld'?'<b>Lunch+Dinner</b>':(s.meals||[]).map(m=>m[0]).join('+')}</div></td><td>${money(b.total)}${noBill?'<div class="mini" style="color:#e07a5f">Bill not created!</div>':''}</td><td>${money(b.paid)}</td><td class="bad">${money(b.due)}</td><td class="blue">${money(b.advance)}</td><td><button class="btn" onclick="ledger('${s.id}')">Ledger</button> <button class="btn" onclick="showStatement('${s.id}')">📄 Statement</button> <button class="btn" onclick="openCharge('${s.id}')">➕ Extra</button><button class="btn" onclick="openMealCalc('${s.id}')">🧮 Meal Calc</button> <button class="btn" onclick="openTillDate('${s.id}')">📅 Till-date Statement</button><button class="btn" onclick="openLeave('${s.id}')">🚪 Left</button> <button class="btn" onclick="editStudent('${s.id}')">Edit</button> <button class="btn" onclick="toggleStudentActive('${s.id}')">${s.active===false?'Activate':'Deactivate'}</button> <button class="btn" onclick="sendWhatsAppReminder('${s.id}')">📲</button> <button class="btn" onclick="deleteStudent('${s.id}')">🗑️ Delete</button></td></tr>`}).join('')||`<tr><td colspan="9">No students</td></tr>`;
 }
 
@@ -1412,23 +1427,11 @@ function saveBulkStudents(){
  $('bulkStudentText').value='';$('bulkStudentPreview').innerHTML='';
  renderAll();alert(add.length+' students add, '+upd.length+' updated. Now generate bills in the Billing tab with "Generate Bills".');
 }
-function deleteStudent(id){
+function deleteStudent(id){ // hides only: nothing is erased (31 Dec: Preksha, Kanishka were deleted and left no trace)
  const s=db.students.find(x=>x.id===id); if(!s)return;
- if(db.payments.some(p=>p.studentId===id)){alert(`${s.name} ke naam par payment record hai, isliye delete nahi hoga (paise ka hisaab mit jata).\n\nList se hatane ke liye "🚪 Left" ya Deactivate use karein. Duplicate ho to payment sahi student par shift karke phir delete karein.`);return}
- const hasBills=db.bills.some(b=>b.studentId===id&&!b.voided);
- const hasPayments=db.payments.some(p=>p.studentId===id&&!p.voided);
- if(hasBills||hasPayments){
-   if(!confirm(`${s.name} already has bill/payment records. Deleting will erase all this history permanently (it cannot be restored).\n\nIf you only want to remove from the list (keep records), use "Deactivate".\n\nStill want to delete PERMANENTLY?`)) return;
- } else {
-   if(!confirm(`Delete "${s.name}" permanently? This cannot be undone.`)) return;
- }
- pushUndo('Student delete: '+s.name);
- db.students=db.students.filter(x=>x.id!==id);
- db.bills=db.bills.filter(b=>b.studentId!==id);
- db.payments=db.payments.filter(p=>p.studentId!==id);
- db.skips=db.skips.filter(x=>x.studentId!==id);
- audit('DELETE','Student',s.name);save();renderAll();
- alert(s.name+' deleted.');
+ if(!confirm(`${s.name} ko list se hatayein?\n\nIska hisaab, payment aur absent mitega nahi. Dashboard > "Hataye hue students" se kabhi bhi wapas la sakte hain.\n\nMess chhodi hai to "🚪 Left" use kijiye, usme aakhri hisaab bhi banta hai.`))return;
+ pushUndo('Student hataya: '+s.name);hideStudent(s);
+ audit('DELETE','Student (chhupaya)',s.name+' '+(s.mobile||''));save();renderAll();toast(s.name+' list se hata diya');
 }
 function fillStudentSelects(){
  const opts=activeStudents().map(s=>`<option value="${s.id}">${esc(s.name)}${s.batch?' • '+esc(s.batch):''}</option>`).join('');
@@ -1979,6 +1982,7 @@ function receivePayment(){
  if(!studentId||amount<=0)return alert('Student and amount required');
  {const ref0=$('payRef').value.trim(),dup=ref0&&db.payments.find(x=>!x.voided&&String(x.ref||'').trim()===ref0);
   if(dup){const ds=db.students.find(x=>x.id===dup.studentId);if(!confirm(`Ye UPI ref (${ref0}) pehle se ${ds?ds.name:'kisi'} ke ${money(dup.amount)} (${dup.date}) payment mein hai.\nEk hi payment do baar to nahi jud raha? Fir bhi jodna hai?`))return}}
+ if(!confirmSamePay(studentId,amount,$('payDate').value||todayStr()))return;
  ensureCycleBills();const al=autoAllocate(studentId,amount), p={id:crypto.randomUUID(),receipt:'RCP-'+Date.now().toString().slice(-8),studentId,date:$('payDate').value,amount,mode:$('payMode').value,ref:$('payRef').value.trim(),note:$('payNote').value.trim(),allocations:al.allocations,advanceAfter:al.advance,voided:false};
  db.payments.push(p);audit('CREATE','Payment',`${p.receipt} ${money(amount)}`);save();renderAll();showReceipt(p.id);$('payAmount').value='';$('payRef').value='';$('payNote').value='';
 }
@@ -3382,7 +3386,87 @@ function renderDueTop(){renderWeek();try{renderAdvDue()}catch(e){console.error(e
  el.innerHTML=L.slice(0,8).map(x=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #eee"><div onclick="openStudent('${x.s.id}')" style="cursor:pointer"><b>${esc(x.s.name)}</b> <span class="mini">${esc(x.s.batch||'')}</span><div class="mini bad">${money(x.od)} due • ⏳ ${x.age} days</div></div><button class="btn primary" onclick="payNow('${x.s.id}')">💰 Receive</button></div>`).join('')||'<p class="mini ok">All accounts are clear ✅</p>';
  if(L.length>8)el.innerHTML+=`<div class="actions" style="margin-top:8px"><button class="btn" onclick="openPayStatus()">See remaining ${L.length-8} too →</button></div>`;
 }
-const MORE_GRP=['menu','shared','purchase','staff','assets','cafe','cash'];
+/* ===== 31 Dec: Dashboard, daily report, double-payment check, hide instead of delete, Paytm statement matching ===== */
+const dayGap=(a,b)=>Math.abs(Math.round((Date.parse(a)-Date.parse(b))/864e5));
+function samePay(sid,amt,date,not){return db.payments.find(p=>!p.voided&&p.id!==not&&p.studentId===sid&&Math.abs(Number(p.amount)-Number(amt))<1&&p.date&&dayGap(p.date,date)<=3)}
+function confirmSamePay(sid,amt,date){const d=samePay(sid,amt,date);if(!d)return true;const s=db.students.find(x=>x.id===sid);
+ return confirm(`⚠ ${s?s.name:'Is student'} ka ${money(d.amount)} ka payment ${fmtD(d.date)} ko (${d.mode}, receipt ${d.receipt}) pehle se app mein hai.\n\nKya ye ALAG payment hai? Wahi payment ho to Cancel dabaiye.`)}
+// "Delete" only hides her: bills are set aside, payments and absents stay, and she can be brought back any time
+function hideStudent(s){s.active=false;s.deleted=true;s.deletedOn=todayStr();db.bills.forEach(b=>{if(b.studentId===s.id&&!b.voided){b.voided=true;b.hideVoid=true}});try{reallocAdvance(s.id)}catch(e){console.error(e)}}
+function restoreStudent(id){const s=db.students.find(x=>x.id===id);if(!s)return;if(!confirm(s.name+' ko wapas list mein laayein? Purana hisaab bhi wapas aa jayega.'))return;
+ pushUndo('Student wapas: '+s.name);s.active=true;delete s.deleted;delete s.deletedOn;db.bills.forEach(b=>{if(b.studentId===id&&b.hideVoid){delete b.hideVoid;b.voided=false}});ensureCycleBills();try{reallocAdvance(id)}catch(e){}
+ audit('RESTORE','Student',s.name);save();renderAll(true);renderDash();toast(s.name+' wapas aa gayi ✅')}
+
+let dashReps=[],dashScans=[],dashDay='',dashAt=0;
+async function dashFetch(force){if(!currentUser||typeof sb==='undefined'||!sb)return;if(!force&&Date.now()-dashAt<60000)return;dashAt=Date.now();
+ try{const r=await sb.from('owner_reports').select('day,text,sent_status,created_at').order('day',{ascending:false}).limit(14);if(!r.error)dashReps=r.data||[];
+  const q=await sb.from('meal_scans').select('name,phone,meal,status,created_at').eq('day',todayStr()).order('created_at',{ascending:false}).limit(300);if(!q.error)dashScans=q.data||[]}catch(e){console.warn('dash',e)}
+ renderDashReport();renderDashScans()}
+function renderDashReport(){const el=$('dashReport');if(!el)return;
+ if(!dashReps.length){el.innerHTML='<div class="mini">Pehli report aaj raat 9 baje banegi.</div>';return}
+ const r=dashReps.find(x=>x.day===dashDay)||dashReps[0];
+ el.innerHTML=`<select onchange="dashDay=this.value;renderDashReport()">${dashReps.map(x=>`<option value="${esc(x.day)}" ${x.day===r.day?'selected':''}>${fmtDay(x.day)}</option>`).join('')}</select><div style="white-space:pre-wrap;margin-top:10px;line-height:1.55">${esc(r.text||'').replace(/\*([^*\n]+)\*/g,'<b>$1</b>')}</div>`}
+function renderDashScans(){const el=$('dashScans');if(!el)return;const c={};FULL_MEALS.forEach(m=>c[m]=dashScans.filter(x=>x.meal===m).length);
+ const odd=dashScans.filter(x=>x.status!=='ok'),W={off:'off laga tha',extra:'plan mein nahi',left:'Left list mein',unknown:'app mein nahi'};
+ el.innerHTML=dashScans.length?`<div>${FULL_MEALS.map(m=>m+': <b>'+c[m]+'</b>').join(' • ')}</div>`+odd.map(x=>`<div class="mini" style="padding:4px 0">⚠ <b>${esc(x.name||x.phone)}</b> — ${esc(x.meal)} (${W[x.status]||esc(x.status)})</div>`).join(''):'<div class="mini">Aaj abhi tak koi scan nahi. Counter par khane ka QR lagane ke baad yahan dikhega.</div>'}
+function dashBars(rows,fm){const mx=Math.max(1,...rows.map(r=>r.v));return rows.map(r=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><span class="mini" style="width:52px;flex:none">${esc(r.l)}</span><span style="flex:1;height:14px;background:rgba(128,128,128,.12);border-radius:4px"><span style="display:block;height:14px;border-radius:4px;background:var(--green);width:${Math.max(0,r.v)/mx*100}%"></span></span><b style="min-width:64px;text-align:right;font-variant-numeric:tabular-nums">${fm?fm(r.v):r.v}</b></div>`).join('')}
+function platesOn(d){const off={};db.skips.forEach(k=>{if(!k.voided&&k.date===d){const o=(off[k.studentId]=off[k.studentId]||new Set());(k.meals||[]).forEach(m=>o.add(m))}});let n=0;
+ db.students.forEach(s=>{if(s.deleted||(s.active===false&&!(s.leftDate&&s.leftDate>=d))||(s.join&&s.join>d))return;((s.meals&&s.meals.length)?s.meals:FULL_MEALS).forEach(m=>{if(!(off[s.id]&&off[s.id].has(m)))n++})});return n}
+function dupPays(){const L=db.payments.filter(p=>!p.voided&&Number(p.amount)>=200&&p.date&&!p.dupOk).sort((a,b)=>a.date<b.date?-1:1),out=[];
+ L.forEach((a,i)=>{for(let j=i+1;j<L.length&&dayGap(a.date,L[j].date)<=3;j++)if(L[j].studentId===a.studentId&&Math.abs(L[j].amount-a.amount)<1)out.push([a,L[j]])});return out}
+function dupOk(id){const p=db.payments.find(x=>x.id===id);if(p){p.dupOk=true;save();renderDash()}}
+function renderDash(){const el=$('dashTiles');if(!el)return;dashFetch();
+ const t=todayStr(),ms=[];{const d=new Date(t.slice(0,7)+'-15T00:00:00');for(let i=5;i>=0;i--){const x=new Date(d);x.setMonth(x.getMonth()-i);ms.push(x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'))}}
+ const ml=m=>MON_SHORT[Number(m.slice(5))-1]+' '+m.slice(2,4),col={};db.payments.forEach(p=>{if(!p.voided&&p.date)col[p.date.slice(0,7)]=(col[p.date.slice(0,7)]||0)+Number(p.amount||0)});
+ const A=activeStudents(),B=A.map(s=>({s,due:balance(s.id).due,od:overdueDue(s.id)})),due=B.reduce((a,x)=>a+x.due,0),od=B.reduce((a,x)=>a+x.od,0),cur=t.slice(0,7);
+ const tile=(k,v,c,n)=>`<div class="card"><div class="k">${k}</div><div class="v ${c||''}">${v}</div>${n?`<div class="mini">${n}</div>`:''}</div>`;
+ el.innerHTML=tile('Is mahine jama',money(Math.round(col[cur]||0)),'ok','pichhle mahine '+money(Math.round(col[ms[4]]||0)))+tile('Kul due',money(Math.round(due)),'bad','jisme purane mahino ka '+money(Math.round(od)))+tile('Students',A.length,'',B.filter(x=>x.due>=200).length+' ka fee baki')+tile('Aaj ki plates',platesOn(t),'','chaaron khane milakar');
+ $('dashCol').innerHTML=dashBars(ms.map(m=>({l:ml(m),v:Math.round(col[m]||0)})),money);
+ const D=B.filter(x=>x.due>=200).sort((a,b)=>b.due-a.due);
+ $('dashDue').innerHTML=D.slice(0,10).map(x=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(128,128,128,.18)"><span><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${x.s.id}')">${esc(x.s.name)}</b> <span class="mini">${esc(x.s.batch||'')}</span></span><b class="bad">${money(Math.round(x.due))}</b></div>`).join('')+(D.length>10?`<div class="actions" style="margin-top:8px"><button class="btn" onclick="openPayStatus()">Baaki ${D.length-10} dekhiye</button></div>`:'')||'<div class="mini ok">Sab clear ✅</div>';
+ const H=A.map(s=>({s,h:payHabit(s.id)})).filter(x=>x.h.n>=2&&x.h.avg>=5).sort((a,b)=>b.h.avg-a.h.avg).slice(0,8);
+ $('dashLate').innerHTML=H.map(x=>`<div style="padding:5px 0"><b style="cursor:pointer;text-decoration:underline" onclick="openStudent('${x.s.id}')">${esc(x.s.name)}</b> <span class="mini">aam taur par ${Math.round(x.h.avg)} din late (${x.h.n} payment)</span></div>`).join('')||'<div class="mini">Koi aisi student nahi.</div>';
+ const days=[];for(let i=13;i>=0;i--){const x=new Date(Date.parse(t)-i*864e5).toISOString().slice(0,10);days.push({l:fmtD(x),v:platesOn(x)})}
+ $('dashMeals').innerHTML=dashBars(days);
+ $('dashFlow').innerHTML=`<table><tr><th>Mahina</th><th>Nayi aayi</th><th>Chhod kar gayi</th></tr>${ms.map(m=>`<tr><td>${ml(m)}</td><td class="ok">${db.students.filter(s=>!s.deleted&&String(s.join||'').startsWith(m)).length}</td><td class="bad">${db.students.filter(s=>!s.deleted&&s.active===false&&String(s.leftDate||'').startsWith(m)).length}</td></tr>`).join('')}</table>`;
+ const U=dupPays();$('dashDupCard').style.display=U.length?'':'none';
+ $('dashDup').innerHTML=U.map(([a,b])=>{const s=db.students.find(x=>x.id===a.studentId);return `<div style="padding:8px 0;border-bottom:1px solid rgba(128,128,128,.18)"><b>${esc(s?s.name:'?')}</b> — ${money(a.amount)}<div class="mini">${fmtD(a.date)} ${esc(a.mode)} (${esc(a.receipt||'')}) aur ${fmtD(b.date)} ${esc(b.mode)} (${esc(b.receipt||'')})</div><div class="actions" style="margin-top:6px"><button class="btn" onclick="ledger('${a.studentId}')">Ledger dekhiye</button><button class="btn" onclick="dupOk('${b.id}')">Dono sahi hain</button></div></div>`}).join('');
+ const G=db.students.filter(s=>s.deleted);$('dashHidCard').style.display=G.length?'':'none';
+ $('dashHid').innerHTML=G.map(s=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0"><span><b>${esc(s.name)}</b> <span class="mini">${esc(s.mobile||'')} • ${fmtD(s.deletedOn||'')} ko hataya</span></span><button class="btn" onclick="restoreStudent('${s.id}')">↩ Wapas lao</button></div>`).join('');
+ renderDashReport();renderDashScans();renderPtm()}
+
+// ---- Paytm statement (CSV): which fee payments are missing in the app ----
+let ptm=null;
+function parseCsv(t){const R=[];let r=[],c='',q=false;t=t.replace(/^\ufeff/,'');for(let i=0;i<t.length;i++){const h=t[i];if(q){if(h==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=h}else if(h==='"')q=true;else if(h===','){r.push(c);c=''}else if(h==='\n'){r.push(c.replace(/\r$/,''));R.push(r);r=[];c=''}else c+=h}if(c||r.length){r.push(c);R.push(r)}return R}
+function ptmRows(text){const R=parseCsv(text),H=(R[0]||[]).map(x=>x.trim()),ix=n=>H.indexOf(n),cl=x=>String(x||'').trim().replace(/^'+|'+$/g,'');const iA=ix('Amount'),iD=ix('Transaction_Date'),iT=ix('Transaction_ID');if(iA<0||iD<0||iT<0)return null;
+ const iS=ix('Status'),iV=ix('Customer_VPA'),iR=ix('RRN'),iN=ix('Customer_Nickname');
+ return R.slice(1).filter(r=>r.length>iA&&(iS<0||/success/i.test(r[iS]))).map(r=>({tx:cl(r[iT]),d:cl(r[iD]).slice(0,10),a:Number(cl(r[iA]).replace(/,/g,'')),v:cl(r[iV]).toLowerCase(),rrn:iR<0?'':cl(r[iR]),n:iN<0?'':cl(r[iN])})).filter(x=>x.tx&&/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&x.a>0)}
+function ptmMatch(rows,min){db.meta=db.meta||{};const vp={...(db.meta.vpaMap||{})},skip=new Set(db.meta.ptmSkip||[]),P=db.payments.filter(p=>!p.voided&&Number(p.amount)>0),used=new Set(),hit=new Map();
+ rows.forEach(x=>{const p=P.find(p=>{const r=String(p.ref||'');return r&&(r.includes(x.tx)||(x.rrn.length>=9&&r.includes(x.rrn)))});if(p){hit.set(x.tx,{p,how:'ref'});used.add(p.id);if(x.v)vp[x.v]=p.studentId}});
+ // a new UPI ID: her mobile number, or a name only one student has, inside it ("7389499782@axl", "palak2372006@okaxis")
+ const S=db.students.filter(s=>!s.deleted),dg=x=>String(x||'').replace(/\D/g,'').slice(-10),fn=s=>String(s.name||'').toLowerCase().replace(/[^a-z ]/g,'').trim().split(/\s+/)[0]||'';
+ const byVpa=v=>{const h=v.split('@')[0],m=(h.match(/\d{10}/)||[])[0],a=m?S.filter(s=>dg(s.mobile)===m):[];if(a.length===1)return a[0].id;const t=h.replace(/[^a-z]/g,''),b=S.filter(s=>fn(s).length>=5&&t.startsWith(fn(s)));return b.length===1?b[0].id:''};
+ rows.forEach(x=>{if(x.a>=min&&x.v&&!vp[x.v]){const i=byVpa(x.v);if(i)vp[x.v]=i}});
+ const free=(x,f)=>P.filter(p=>!used.has(p.id)&&p.mode!=='Cash'&&Math.abs(p.amount-x.a)<1&&f(p));
+ rows.filter(x=>x.a>=min&&!hit.has(x.tx)&&vp[x.v]).forEach(x=>{const p=free(x,p=>p.studentId===vp[x.v]&&dayGap(p.date,x.d)<=7).sort((a,b)=>dayGap(a.date,x.d)-dayGap(b.date,x.d))[0];if(p){hit.set(x.tx,{p,how:'upi'});used.add(p.id)}});
+ rows.filter(x=>x.a>=min&&!hit.has(x.tx)&&!vp[x.v]).forEach(x=>{const c=free(x,p=>dayGap(p.date,x.d)<=1);if(c.length===1){hit.set(x.tx,{p:c[0],how:'guess'});used.add(c[0].id)}});
+ const big=rows.filter(x=>x.a>=min),ds=rows.map(x=>x.d).sort();
+ return {vp,from:ds[0]||'',to:ds[ds.length-1]||'',ok:big.filter(x=>hit.has(x.tx)&&hit.get(x.tx).how!=='guess').length,guess:big.filter(x=>hit.has(x.tx)&&hit.get(x.tx).how==='guess').map(x=>({...x,p:hit.get(x.tx).p})),
+  miss:big.filter(x=>!hit.has(x.tx)&&!skip.has(x.tx)).map(x=>({...x,sid:vp[x.v]||'',may:vp[x.v]?[]:free(x,p=>dayGap(p.date,x.d)<=3)})).sort((a,b)=>a.d<b.d?1:-1),app:P.filter(p=>!used.has(p.id)&&p.mode==='UPI'&&p.amount>=min&&p.date>=(ds[0]||'9')&&p.date<=(ds[ds.length-1]||'0'))}}
+async function ptmFile(e){const fs=[...(e.target.files||[])];if(!fs.length)return;let rows=[],bad=[];for(const f of fs){const r=ptmRows(await f.text());if(r)rows=rows.concat(r);else bad.push(f.name)}e.target.value='';
+ if(bad.length)alert('Ye Paytm merchant statement (CSV) nahi lag rahi: '+bad.join(', '));if(!rows.length)return;const seen=new Set();rows=rows.filter(x=>!seen.has(x.tx)&&seen.add(x.tx));ptm={rows,min:500};renderPtm()}
+function renderPtm(){const el=$('ptmOut');if(!el)return;if(!ptm){el.innerHTML='';return}const M=ptm.M=ptmMatch(ptm.rows,ptm.min),nm=id=>{const s=db.students.find(x=>x.id===id);return s?esc(s.name)+(s.batch?' ('+esc(s.batch)+')':'')+(s.active===false?' — Left':''):'?'};
+ const S=db.students.filter(s=>!s.deleted).sort((a,b)=>a.name.localeCompare(b.name)),row='padding:9px 0;border-bottom:1px solid rgba(128,128,128,.18)';
+ el.innerHTML=`<div style="margin-top:10px">${fmtDay(M.from)} se ${fmtDay(M.to)} • ₹<input type="number" value="${ptm.min}" style="width:80px" onchange="ptm.min=Math.max(1,Number(this.value)||500);renderPtm()"> ya usse bade payment</div>
+ <div class="row3" style="margin-top:8px"><div class="card"><div class="k">Mil gaye</div><div class="v ok">${M.ok+M.guess.length}</div></div><div class="card"><div class="k">App mein nahi</div><div class="v bad">${M.miss.length}</div></div><div class="card"><div class="k">Statement mein nahi</div><div class="v">${M.app.length}</div></div></div>
+ <h4 style="margin:14px 0 2px">Paytm mein aaye, app mein nahi</h4>`+(M.miss.map((x,i)=>`<div style="${row}"><b>${money(x.a)}</b> • ${fmtDay(x.d)}<div class="mini">${esc(x.v||'UPI ID nahi dikhi')}${x.n?' • '+esc(x.n):''}${x.sid?' • UPI ID se <b>'+nm(x.sid)+'</b> lagti hai':''}${x.may.length?'<br>⚠ Isi amount ke payment app mein pehle se hain, inme se koi ye ho sakta hai: <b>'+x.may.map(p=>nm(p.studentId)+' '+fmtD(p.date)).join(', ')+'</b>':''}</div><select id="ptmS_${i}" style="margin-top:6px"><option value="">Student chuniye…</option>${S.map(s=>`<option value="${s.id}" ${s.id===x.sid?'selected':''}>${nm(s.id)}</option>`).join('')}</select><div class="actions" style="margin-top:6px"><button class="btn primary" onclick="ptmAdd(${i})">App mein jodo</button><button class="btn" onclick="ptmSkip(${i})">Fee nahi hai</button></div></div>`).join('')||'<div class="mini ok">Sab payments app mein hain ✅</div>')
+ +(M.guess.length?`<details style="margin-top:12px"><summary>Amount aur date se mile (${M.guess.length}) — ek nazar dekh lijiye</summary>${M.guess.map(x=>`<div class="mini" style="padding:4px 0">${fmtD(x.d)} ${money(x.a)} ${esc(x.v)} → <b>${nm(x.p.studentId)}</b></div>`).join('')}</details>`:'')
+ +(M.app.length?`<details style="margin-top:12px"><summary>App mein UPI likha hai, is statement mein nahi (${M.app.length})</summary><div class="mini">Doosre number / PhonePe par aaya ho sakta hai, ya entry galat ho sakti hai.</div>${M.app.map(p=>`<div class="mini" style="padding:4px 0">${fmtD(p.date)} ${money(p.amount)} — <b>${nm(p.studentId)}</b> (${esc(p.receipt||'')})</div>`).join('')}</details>`:'')}
+function ptmAdd(i){const x=ptm&&ptm.M.miss[i],sid=($('ptmS_'+i)||{}).value,s=db.students.find(z=>z.id===sid);if(!x)return;if(!s)return alert('Pehle student chuniye.');if(!guardUnlocked(x.d,'Paytm payment'))return;if(!confirmSamePay(sid,x.a,x.d))return;
+ if(!confirm(`${s.name} ke account mein ${money(x.a)} (${fmtD(x.d)}) jodein?`))return;pushUndo('Paytm payment');ensureCycleBills();const al=autoAllocate(sid,x.a),p={id:crypto.randomUUID(),receipt:'RCP-'+Date.now().toString().slice(-8),studentId:sid,date:x.d,amount:x.a,mode:'UPI',ref:'Paytm '+x.tx,note:'Paytm statement se',allocations:al.allocations,advanceAfter:al.advance,voided:false};
+ db.payments.push(p);db.meta=db.meta||{};if(x.v)db.meta.vpaMap={...(db.meta.vpaMap||{}),[x.v]:sid};audit('CREATE','Payment (Paytm statement)',s.name+' '+x.d+' '+money(x.a));save();renderDash();toast(s.name+': '+money(x.a)+' jud gaya ✅')}
+function ptmSkip(i){const x=ptm&&ptm.M.miss[i];if(!x)return;db.meta=db.meta||{};db.meta.ptmSkip=[...(db.meta.ptmSkip||[]),x.tx].slice(-500);save();renderPtm()}
+const MORE_GRP=['dash','menu','shared','purchase','staff','assets','cafe','cash'];
 
 /* ===== UPI link (Statement ke saath) ===== */
 function upiCfg(){db.meta=db.meta||{};return {id:String(db.meta.upiId||'').trim(),name:String(db.meta.upiName||'Shri Ji Mess').trim()||'Shri Ji Mess',num:String(db.meta.payNumber||'').replace(/\D/g,'').slice(-10)}}
@@ -3903,7 +3987,7 @@ async function patchFetch(){
    } else if(o.type==='deleteStudent'){
     if(db.payments.some(x=>x.studentId===s.id&&!x.voided)){await claim('failed','has payments');continue}
     if(!(await claim('applied')))continue;if(!undo){pushUndo('Remote fixes');undo=true}
-    db.students=db.students.filter(x=>x.id!==o.studentId);db.bills=db.bills.filter(b=>b.studentId!==o.studentId);db.skips=db.skips.filter(x=>x.studentId!==o.studentId);
+    hideStudent(s);
     db.audit.unshift({id:crypto.randomUUID(),time:new Date().toLocaleString('en-IN'),action:'DELETE',entity:'Duplicate student removed',details:s.name});done++;
    } else if(o.type==='addPayment'){
     // payment seen in the Paytm statement: recorded once (same ref never twice), allocated to the oldest open bills like a normal payment
@@ -4085,7 +4169,7 @@ async function portalApprove(id){
 async function portalReject(id){if(await portalSetStatus(id,'rejected')){portalReqs=portalReqs.filter(x=>x.id!==id);renderPortalReqs();toast('Declined.')}}
 
 let _raQ=0;
-const SEC_RENDER={home:['renderPortalReqs','renderWaReqs','renderWeek','renderHome','renderBusinessPulse','renderDayMeals','renderDueTop'],students:['renderStudents'],attendance:['renderSkips','renderAbsentBoard','renderAbsentGrid','renderAttendanceRecord'],billing:['renderPayStatus','renderBilling','renderReminders','renderBusinessPulse'],shared:['renderProfitSplit'],purchase:['renderSuppliers','renderSupplierPayments','renderPurchases','renderExpensesList'],staff:['renderStaff','renderStaffPayments'],assets:['renderAssets'],menu:['renderMenuForm'],cash:['renderCash'],cafe:['renderCafeSalesList'],reports:['renderStatementPreview','renderAudit','renderERPReport','renderPeriodLocks','renderSnapshots','renderDataHealth','renderMonthReport'],more:['renderUpiSettings','renderBackupCard','renderPortalSettings']};
+const SEC_RENDER={dash:['renderDash'],home:['renderPortalReqs','renderWaReqs','renderWeek','renderHome','renderBusinessPulse','renderDayMeals','renderDueTop'],students:['renderStudents'],attendance:['renderSkips','renderAbsentBoard','renderAbsentGrid','renderAttendanceRecord'],billing:['renderPayStatus','renderBilling','renderReminders','renderBusinessPulse'],shared:['renderProfitSplit'],purchase:['renderSuppliers','renderSupplierPayments','renderPurchases','renderExpensesList'],staff:['renderStaff','renderStaffPayments'],assets:['renderAssets'],menu:['renderMenuForm'],cash:['renderCash'],cafe:['renderCafeSalesList'],reports:['renderStatementPreview','renderAudit','renderERPReport','renderPeriodLocks','renderSnapshots','renderDataHealth','renderMonthReport'],more:['renderUpiSettings','renderBackupCard','renderPortalSettings']};
 function renderAll(full){
  const sec=document.querySelector('.section.active'),m=$('modal'),id=sec&&sec.id;
  if(full===true||!id||!SEC_RENDER[id]||(m&&m.classList.contains('show')))return renderAllFull();
@@ -4303,7 +4387,7 @@ if('serviceWorker' in navigator){
 }
 
 (function(){
- try{const q=new URLSearchParams(location.search),pa=q.get('pay');if(!pa)return;
+ try{const q=new URLSearchParams(location.search),pa=q.get('pay');if(!pa||q.get('me'))return;
  const a=q.get('a')||'',n=q.get('n')||'Shri Ji Mess',s=q.get('s')||'';
  const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99999;background:#0e1017;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:sans-serif';
  const mk=(t,css)=>{const e=document.createElement('div');e.textContent=t;e.style.cssText=css||'';d.appendChild(e);return e};
@@ -4468,7 +4552,7 @@ details.pp-old[open] .more{display:none}
      ?`<tr><td style="white-space:nowrap">${ddw(g.from)}${g.from>today?'<span class="fut">aage</span>':''}</td><td>${meals(g.m,c.pl)}</td><td>${c.co?rs(g.a,1):''}</td></tr>`
      :`<tr><td>${dd(g.from)} – ${dd(g.to)}<br><span class="wd">${g.n} din lagatar</span>${g.to>today?'<span class="fut">aage</span>':''}</td><td>${meals(g.m,c.pl)}</td><td>${c.co?rs(g.a,1)+'<br><span class="wd">'+g.n+' × '+rs(g.one,1)+'</span>':''}</td></tr>`).join('');
     if(c.co){body+=`<tr class="tot"><td colspan="2">Kul absent (${n} din)</td><td>${rs(c.tot)}</td></tr>`;
-     if(c.cr>0)body+=`<tr class="cr"><td colspan="2">− ${c.len} din ka month, fee 30 din ki: ${c.len-30} din free</td><td>− ${rs(c.cr,1)}</td></tr><tr class="tot"><td colspan="2">Bill mein kata</td><td>${rs(c.cut)}</td></tr>`}
+     if(c.cr>0)body+=`<tr class="cr"><td colspan="2">− ${c.len} din ka month, fee sirf 30 din ki lagti hai</td><td>− ${rs(c.cr,1)}</td></tr><tr class="tot"><td colspan="2">Bill mein kata</td><td>${rs(c.cut)}</td></tr>`}
     body+=`</table>`;
     if(!c.co)body+=`<div class="pp-note">Is month absent ka paisa nahi kata${c.ext?' — iski jagah aapka month '+c.ext+' din aage badhaya gaya tha':''}.</div>`;
     if(c.co&&c.abs.some(a=>a.d>today))body+=`<div class="pp-note">"aage" wale din aapne pehle se off bataye hain, unka paisa bhi is bill mein kat chuka hai.</div>`}
@@ -4484,6 +4568,7 @@ details.pp-old[open] .more{display:none}
   if((res.requests||[]).length)h.push(`<div class="pp-card"><div class="pp-lbl">Aapki pichhli requests</div>`+res.requests.map(q=>`<div class="pp-pr"><div>${dd(q.from)}${q.to!==q.from?' – '+dd(q.to):''} · ${KN[q.kind]||''}</div><div class="m">${ST[q.status]||''}</div></div>`).join('')+`</div>`);
   h.push(`<div class="pp-foot">🔒 Ye page sirf aapke liye hai, please link kisi ke saath share mat kijiye.<br>Koi sawaal ho to WhatsApp par puchh lijiye.<br>Last update: ${H(new Date(res.updated_at).toLocaleString('en-IN'))}</div></div>`);
   wrap.innerHTML=h.join('');
+  try{if(new URLSearchParams(location.search).get('pay')==='1'){const pb=wrap.querySelector('.pp-pay');if(pb)setTimeout(()=>{pb.scrollIntoView({block:'center'});pb.style.outline='4px solid rgba(211,164,58,.45)'},150)}}catch(e){}
   const F=document.getElementById('ppF'),T=document.getElementById('ppT'),B=document.getElementById('ppB'),Mg=document.getElementById('ppM');
   F.value=T.value=F.min=T.min=today;
   B.onclick=async()=>{Mg.textContent='';if(!F.value||!T.value||T.value<F.value){Mg.textContent='Sahi dates chuniye.';return}B.disabled=true;
