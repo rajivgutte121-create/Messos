@@ -617,7 +617,7 @@ body.isOffline .offlineBadge{display:inline-flex}
 
 
 <section class="section active" id="home">
-<div class="actions" style="margin-bottom:10px"><button class="btn primary" style="width:100%" onclick="go('dash')">📊 Dashboard aur daily report</button></div>
+<div class="actions" style="margin-bottom:10px"><button class="btn primary" style="width:100%" onclick="go('dash')">📊 Dashboard aur daily report</button><button class="btn" style="width:100%" onclick="go('offcheck')">📷 Off hai, khaya kya?</button></div>
 <div class="form" id="planCard" style="border:2px solid #7b5ea7;display:none"></div>
 <div class="form" id="xtraCard" style="border:2px solid #c2185b;display:none"></div>
 <div class="form" id="profCard" style="border:2px solid #0f766e;display:none"></div>
@@ -653,6 +653,12 @@ body.isOffline .offlineBadge{display:inline-flex}
 </div>
 </section>
 
+<section class="section" id="offcheck">
+<div class="actions" style="margin-bottom:10px"><button class="btn" onclick="go('home')">← Home</button></div>
+<div class="form"><h3>📷 Off hai, khaya kya?</h3><div class="mini">Jinka off hai sirf wahi yahan hain. Camera ki recording se milaiye. Photo unki marzi se hi jodiye.</div>
+<div class="row" style="margin-top:10px"><div class="field"><label>Date</label><input type="date" id="ocDate" onchange="renderOffCheck()"></div><div class="field"><label>Khana</label><select id="ocMeal" onchange="renderOffCheck()"><option value="">Chuniye</option><option>Breakfast</option><option>Lunch</option><option>Snacks</option><option>Dinner</option></select></div></div>
+<b id="ocSum"></b><div id="ocList"></div></div>
+</section>
 <section class="section" id="dash">
 <div class="actions" style="margin-bottom:10px"><button class="btn" onclick="go('home')">← Home</button></div>
 <div id="dashTiles" class="grid"></div>
@@ -3466,7 +3472,24 @@ function ptmAdd(i){const x=ptm&&ptm.M.miss[i],sid=($('ptmS_'+i)||{}).value,s=db.
  if(!confirm(`${s.name} ke account mein ${money(x.a)} (${fmtD(x.d)}) jodein?`))return;pushUndo('Paytm payment');ensureCycleBills();const al=autoAllocate(sid,x.a),p={id:crypto.randomUUID(),receipt:'RCP-'+Date.now().toString().slice(-8),studentId:sid,date:x.d,amount:x.a,mode:'UPI',ref:'Paytm '+x.tx,note:'Paytm statement se',allocations:al.allocations,advanceAfter:al.advance,voided:false};
  db.payments.push(p);db.meta=db.meta||{};if(x.v)db.meta.vpaMap={...(db.meta.vpaMap||{}),[x.v]:sid};audit('CREATE','Payment (Paytm statement)',s.name+' '+x.d+' '+money(x.a));save();renderDash();toast(s.name+': '+money(x.a)+' jud gaya ✅')}
 function ptmSkip(i){const x=ptm&&ptm.M.miss[i];if(!x)return;db.meta=db.meta||{};db.meta.ptmSkip=[...(db.meta.ptmSkip||[]),x.tx].slice(-500);save();renderPtm()}
-const MORE_GRP=['dash','menu','shared','purchase','staff','assets','cafe','cash'];
+/* ===== 1 Jan: "Off hai, khaya kya?" - today's off list with photos, to compare with the counter camera's recording; one tap adds Rs 70 ===== */
+let ocPh=null,ocBusy=false;
+async function ocPhotos(){if(ocPh||!currentUser||typeof sb==='undefined'||!sb)return;ocPh={};try{const r=await sb.from('student_photos').select('student_id,img');if(r.error)throw r.error;(r.data||[]).forEach(x=>ocPh[x.student_id]=x.img);renderOffCheck()}catch(e){ocPh=null;console.warn('photos',e)}}
+function ocNowMeal(){const h=new Date().getHours()+new Date().getMinutes()/60;return h<11.5?'Breakfast':h<16.5?'Lunch':h<19?'Snacks':'Dinner'}
+const ocLabel=(m,d)=>'Off mein khana: '+m+' '+fmtD(d);
+function ocList(d,m){return activeStudents().filter(s=>(!s.join||s.join<=d)&&((s.meals&&s.meals.length)?s.meals:FULL_MEALS).includes(m)).map(s=>({s,k:db.skips.find(x=>!x.voided&&x.studentId===s.id&&x.date===d&&(x.meals||[]).includes(m))})).filter(x=>x.k&&!/^Mess close/.test(x.k.note||'')).sort((a,b)=>a.s.name.localeCompare(b.s.name))}
+const ocBill=(sid,d)=>db.bills.find(x=>!x.voided&&x.studentId===sid&&String(x.cycleStart||'')<=d&&String(x.cycleEnd||x.dueDate||'')>=d);
+const ocDone=(sid,d,m)=>db.bills.some(b=>!b.voided&&b.studentId===sid&&JSON.stringify(b.items||[]).includes(ocLabel(m,d)));
+function renderOffCheck(){const el=$('ocList');if(!el)return;if(!$('ocDate').value)$('ocDate').value=todayStr();if(!$('ocMeal').value)$('ocMeal').value=ocNowMeal();ocPhotos();
+ const d=$('ocDate').value,m=$('ocMeal').value,L=ocList(d,m);$('ocSum').textContent=L.length+' students ka '+m+' off hai';
+ el.innerHTML=L.map(({s})=>{const im=ocPh&&ocPh[s.id],dn=ocDone(s.id,d,m);return `<div style="display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.2)"><label style="flex:none;cursor:pointer">${im?`<img src="${esc(im)}" alt="" style="width:76px;height:76px;border-radius:12px;object-fit:cover;display:block">`:'<span class="mini" style="width:76px;height:76px;border-radius:12px;border:2px dashed rgba(128,128,128,.5);display:flex;align-items:center;justify-content:center;text-align:center">Photo<br>jodiye</span>'}<input type="file" accept="image/*" style="display:none" onchange="ocAddPhoto('${s.id}',this)"></label><div style="flex:1;min-width:0"><b>${esc(s.name)}</b><div class="mini">${esc(s.batch||'')}</div><div style="margin-top:6px">${dn?'<b class="bad">₹70 jud gaya ✅</b>':`<button class="btn" onclick="ocCharge('${s.id}')">Khaya tha, ₹70 jodo</button>`}</div></div></div>`}).join('')||'<div class="mini ok">Is khane ka kisi ka off nahi hai.</div>'}
+async function ocAddPhoto(sid,inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return;try{const u=URL.createObjectURL(f),im=new Image();await new Promise((a,b)=>{im.onload=a;im.onerror=b;im.src=u});const z=Math.min(im.width,im.height),c=document.createElement('canvas');c.width=c.height=240;c.getContext('2d').drawImage(im,(im.width-z)/2,(im.height-z)/3,z,z,0,0,240,240);URL.revokeObjectURL(u);const img=c.toDataURL('image/jpeg',.8);
+  const r=await sb.from('student_photos').upsert({student_id:sid,owner:currentUser.id,img,updated_at:new Date().toISOString()});if(r.error)throw r.error;ocPh=ocPh||{};ocPh[sid]=img;renderOffCheck();toast('Photo jud gayi ✅')}catch(e){console.warn(e);toast('Photo nahi judi, dobara try kijiye','bad')}}
+async function ocCharge(sid){const s=db.students.find(x=>x.id===sid),d=$('ocDate').value,m=$('ocMeal').value,bl=s&&ocBill(sid,d);if(!s||ocBusy||ocDone(sid,d,m))return;if(!bl)return alert('Is date ka bill nahi mila.');if(isMonthLocked(bl.month))return alert('Ye mahina lock hai.');
+ if(!confirm(`${s.name} ne ${fmtD(d)} ko off hote hue ${m} khaya?\n\n₹70 uske bill mein judega aur use WhatsApp par bataya jayega. Recording mein pakka dekh liya hai to hi OK dabaiye.`))return;
+ ocBusy=true;try{pushUndo('Off mein khana');addBillItem(bl.id,'extra',ocLabel(m,d),70);try{reallocAdvance(sid)}catch(e){}audit('UPDATE','Off mein khana',s.name+' '+d+' '+m+' +₹70');save();renderAll();renderOffCheck();toast(s.name+': ₹70 jud gaya ✅');
+  try{const r=await sb.from('charge_requests').insert({owner:currentUser.id,student_id:sid,name:s.name,phone:String(s.mobile||'').replace(/\D/g,'').slice(-10),meal:m+' ('+fmtD(d)+', us din off laga tha)',qty:1,rate:70,amount:70,status:'applied',raw:'Off mein khana (camera se dekha)',updated_at:new Date().toISOString()});if(r.error)throw r.error}catch(e){console.warn(e);toast('Bill mein jud gaya, par WhatsApp nahi gaya','bad')}}finally{ocBusy=false}}
+const MORE_GRP=['dash','offcheck','menu','shared','purchase','staff','assets','cafe','cash'];
 
 /* ===== UPI link (Statement ke saath) ===== */
 function upiCfg(){db.meta=db.meta||{};return {id:String(db.meta.upiId||'').trim(),name:String(db.meta.upiName||'Shri Ji Mess').trim()||'Shri Ji Mess',num:String(db.meta.payNumber||'').replace(/\D/g,'').slice(-10)}}
@@ -4169,7 +4192,7 @@ async function portalApprove(id){
 async function portalReject(id){if(await portalSetStatus(id,'rejected')){portalReqs=portalReqs.filter(x=>x.id!==id);renderPortalReqs();toast('Declined.')}}
 
 let _raQ=0;
-const SEC_RENDER={dash:['renderDash'],home:['renderPortalReqs','renderWaReqs','renderWeek','renderHome','renderBusinessPulse','renderDayMeals','renderDueTop'],students:['renderStudents'],attendance:['renderSkips','renderAbsentBoard','renderAbsentGrid','renderAttendanceRecord'],billing:['renderPayStatus','renderBilling','renderReminders','renderBusinessPulse'],shared:['renderProfitSplit'],purchase:['renderSuppliers','renderSupplierPayments','renderPurchases','renderExpensesList'],staff:['renderStaff','renderStaffPayments'],assets:['renderAssets'],menu:['renderMenuForm'],cash:['renderCash'],cafe:['renderCafeSalesList'],reports:['renderStatementPreview','renderAudit','renderERPReport','renderPeriodLocks','renderSnapshots','renderDataHealth','renderMonthReport'],more:['renderUpiSettings','renderBackupCard','renderPortalSettings']};
+const SEC_RENDER={offcheck:['renderOffCheck'],dash:['renderDash'],home:['renderPortalReqs','renderWaReqs','renderWeek','renderHome','renderBusinessPulse','renderDayMeals','renderDueTop'],students:['renderStudents'],attendance:['renderSkips','renderAbsentBoard','renderAbsentGrid','renderAttendanceRecord'],billing:['renderPayStatus','renderBilling','renderReminders','renderBusinessPulse'],shared:['renderProfitSplit'],purchase:['renderSuppliers','renderSupplierPayments','renderPurchases','renderExpensesList'],staff:['renderStaff','renderStaffPayments'],assets:['renderAssets'],menu:['renderMenuForm'],cash:['renderCash'],cafe:['renderCafeSalesList'],reports:['renderStatementPreview','renderAudit','renderERPReport','renderPeriodLocks','renderSnapshots','renderDataHealth','renderMonthReport'],more:['renderUpiSettings','renderBackupCard','renderPortalSettings']};
 function renderAll(full){
  const sec=document.querySelector('.section.active'),m=$('modal'),id=sec&&sec.id;
  if(full===true||!id||!SEC_RENDER[id]||(m&&m.classList.contains('show')))return renderAllFull();
